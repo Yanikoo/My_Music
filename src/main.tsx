@@ -1,3 +1,4 @@
+import { underTheDome } from './underTheDome'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -8,6 +9,7 @@ type Track = {
   title: string
   artist: string
   lyrics: string
+  progression?: string
   notes: Record<string, string>
 }
 
@@ -47,9 +49,9 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
     ? new RegExp('(' + phrases.map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'g')
     : null
 
-  return <div className="lyrics">{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
-    <div className={chords && line.includes('[') ? 'lyricLine chordLine' : 'lyricLine'} key={index}>
-      {line.split(/(\[[^\[\]\n]+\])/g).map((part, partIndex) => partIndex % 2
+  return <div className="lyrics">{chords && track.progression && <p className="progression">{track.progression}</p>}{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
+    <div className={chords && !track.progression && line.includes('[') ? 'lyricLine chordLine' : 'lyricLine'} key={index}>
+      {(track.progression ? [line] : line.split(/(\[[^\[\]\n]+\])/g)).map((part, partIndex) => partIndex % 2
         ? chords && <span className="chord" key={partIndex}>{part.slice(1, -1)}</span>
         : <span key={partIndex}>{(pattern ? part.split(pattern) : [part]).map((text, textIndex) =>
           Object.hasOwn(track.notes, text)
@@ -61,13 +63,13 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
 function App() {
   const [name, setName] = useState('')
   const [tracks, setTracks] = useState<Track[]>([])
-  const [selected, setSelected] = useState('demo')
+  const [selected, setSelected] = useState(underTheDome.id)
   const [chords, setChords] = useState(false)
   const [note, setNote] = useState('')
   const [modal, setModal] = useState<'login' | 'upload' | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const track = tracks.find(item => item.id === selected) ?? demo
+  const track: Track = [...tracks, demo].find(item => item.id === selected) ?? underTheDome
 
   useEffect(() => {
     const controller = new AbortController()
@@ -78,7 +80,7 @@ function App() {
       const library = await request<Track[]>('/api/tracks', options)
       setName(session.name)
       setTracks(library)
-      setSelected(library[0]?.id ?? demo.id)
+      setSelected(library[0]?.id ?? underTheDome.id)
     }).catch(() => { if (!controller.signal.aborted) setError('Не удалось загрузить библиотеку') })
     return () => controller.abort()
   }, [])
@@ -104,7 +106,7 @@ function App() {
         const library = await request<Track[]>('/api/tracks')
         setName(account.name)
         setTracks(library)
-        setSelected(library[0]?.id ?? demo.id)
+        setSelected(library[0]?.id ?? underTheDome.id)
       } else {
         const uploaded = await request<Track>('/api/tracks', { method: 'POST', body: data })
         setTracks(previous => [uploaded, ...previous])
@@ -123,7 +125,7 @@ function App() {
       await request('/api/logout', { method: 'POST' })
       setName('')
       setTracks([])
-      setSelected(demo.id)
+      setSelected(underTheDome.id)
       setError('')
     } catch {
       setError('Не удалось выйти. Попробуй ещё раз.')
@@ -140,7 +142,7 @@ function App() {
         <h2>Библиотека</h2>
         <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
         <nav aria-label="Треки">
-          {[...tracks, demo].map(item => <button className="track" key={item.id}
+          {[...tracks, underTheDome, demo].map(item => <button className="track" key={item.id}
             aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
             <span className="trackIcon" aria-hidden="true">♪</span>
             <span><strong>{item.title}</strong><small>{item.artist || 'Без исполнителя'}</small></span>
@@ -152,8 +154,8 @@ function App() {
           <div className="cover" aria-hidden="true"><div className="record"><i /></div></div>
           <div className="trackInfo"><h1>{track.title}</h1><p>{track.artist || 'Без исполнителя'}</p></div>
         </div>
-        {track.id === demo.id
-          ? <p className="demoHint">Добавь свой аудиофайл, чтобы послушать трек.</p>
+        {track.id === demo.id || track.id === underTheDome.id
+          ? <p className="demoHint">Аудиозаписи пока нет.</p>
           : <audio key={track.id} controls preload="metadata" src={'/api/tracks/' + track.id + '/audio'} aria-label={track.title} />}
         <section className="song">
           <header><h2>Текст песни</h2><button className="toggle" aria-pressed={chords}
