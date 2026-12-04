@@ -9,7 +9,7 @@ type Track = {
   title: string
   artist: string
   lyrics: string
-  progression?: string
+  strumming?: string
   notes: Record<string, string>
 }
 
@@ -49,9 +49,9 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
     ? new RegExp('(' + phrases.map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'g')
     : null
 
-  return <div className="lyrics">{chords && track.progression && <p className="progression">{track.progression}</p>}{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
-    <div className={chords && !track.progression && line.includes('[') ? 'lyricLine chordLine' : 'lyricLine'} key={index}>
-      {(track.progression ? [line] : line.split(/(\[[^\[\]\n]+\])/g)).map((part, partIndex) => partIndex % 2
+  return <div className="lyrics">{chords && track.strumming && <p className="progression">{track.strumming}</p>}{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
+    <div className={chords && line.includes('[') ? 'lyricLine chordLine' : 'lyricLine'} key={index}>
+      {line.split(/(\[(?!\?\])[^\[\]\n]+\])/g).map((part, partIndex) => partIndex % 2
         ? chords && <span className="chord" key={partIndex}>{part.slice(1, -1)}</span>
         : <span key={partIndex}>{(pattern ? part.split(pattern) : [part]).map((text, textIndex) =>
           Object.hasOwn(track.notes, text)
