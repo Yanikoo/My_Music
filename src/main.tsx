@@ -1,4 +1,6 @@
-import { domeAudio, underTheDome } from './underTheDome'
+import { recordings } from './recordings'
+import { transcribedTracks } from './transcribedTracks'
+import { underTheDome, underTheDomeJazz } from './underTheDome'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -9,6 +11,7 @@ type Track = {
   title: string
   artist: string
   lyrics: string
+  draft?: boolean
   strumming?: string
   notes: Record<string, string>
 }
@@ -69,11 +72,11 @@ function App() {
   const [modal, setModal] = useState<'login' | 'upload' | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const track: Track = [...tracks, demo].find(item => item.id === selected) ?? underTheDome
-
-  let audioUrl: string | undefined = '/api/tracks/' + track.id + '/audio'
-  if (track.id === demo.id) audioUrl = undefined
-  if (track.id === underTheDome.id) audioUrl = domeAudio
+  const library: Track[] = [...tracks, underTheDome, underTheDomeJazz, ...transcribedTracks, demo]
+  const track: Track = library.find(item => item.id === selected) ?? underTheDome
+  const audioUrl = tracks.some(item => item.id === track.id)
+    ? '/api/tracks/' + track.id + '/audio'
+    : recordings['/local-audio/' + track.id + '.mp3']
 
   useEffect(() => {
     const controller = new AbortController()
@@ -146,7 +149,7 @@ function App() {
         <h2>Библиотека</h2>
         <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
         <nav aria-label="Треки">
-          {[...tracks, underTheDome, demo].map(item => <button className="track" key={item.id}
+          {library.map(item => <button className="track" key={item.id}
             aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
             <span className="trackIcon" aria-hidden="true">♪</span>
             <span><strong>{item.title}</strong><small>{item.artist || 'Без исполнителя'}</small></span>
@@ -163,9 +166,9 @@ function App() {
           ? <p className="demoHint">Аудиозаписи пока нет.</p>
           : <audio key={track.id} controls preload="metadata" src={audioUrl} aria-label={track.title} />}
         <section className="song">
-          <header><h2>Текст песни</h2><button className="toggle" aria-pressed={chords}
+          <header><h2>{track.draft ? "Черновик расшифровки" : "Текст песни"}</h2>{!track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
             aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
-            onClick={() => setChords(!chords)}>♫</button></header>
+            onClick={() => setChords(!chords)}>♫</button>}</header>
           <Lyrics track={track} chords={chords} onNote={setNote} />
         </section>
         {error && !modal && <p role="alert" className="error">{error}</p>}

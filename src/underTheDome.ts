@@ -1,13 +1,3 @@
-/// <reference types="vite/client" />
-
-const recordings = import.meta.glob<string>('/local-audio/pod-kolpakom.mp3', {
-  eager: true,
-  query: '?url',
-  import: 'default',
-})
-
-export const domeAudio = recordings['/local-audio/pod-kolpakom.mp3']
-
 export const underTheDome = {
   id: 'pod-kolpakom',
   title: 'Под колпаком',
@@ -100,4 +90,12 @@ export const underTheDome = {
 [Am]Ты увидишь [C]по глазам.
 [G]По [D]одиноким,
 [Am]По кислым [C]местам...`,
+}
+
+export const underTheDomeJazz = {
+  id: 'pod-kolpakom-jazz',
+  title: 'Под колпаком · Джазовая версия (live)',
+  artist: underTheDome.artist,
+  notes: underTheDome.notes,
+  lyrics: underTheDome.lyrics.replace(/\[(Am|C|G|D)\]/g, ''),
 }
