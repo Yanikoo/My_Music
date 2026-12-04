@@ -1,4 +1,4 @@
-import { underTheDome } from './underTheDome'
+import { domeAudio, underTheDome } from './underTheDome'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -70,6 +70,10 @@ function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const track: Track = [...tracks, demo].find(item => item.id === selected) ?? underTheDome
+
+  let audioUrl: string | undefined = '/api/tracks/' + track.id + '/audio'
+  if (track.id === demo.id) audioUrl = undefined
+  if (track.id === underTheDome.id) audioUrl = domeAudio
 
   useEffect(() => {
     const controller = new AbortController()
@@ -154,9 +158,10 @@ function App() {
           <div className="cover" aria-hidden="true"><div className="record"><i /></div></div>
           <div className="trackInfo"><h1>{track.title}</h1><p>{track.artist || 'Без исполнителя'}</p></div>
         </div>
-        {track.id === demo.id || track.id === underTheDome.id
+        {track.id === underTheDome.id && audioUrl && <p className="demoHint">Запись «Злой хиппи»</p>}
+        {!audioUrl
           ? <p className="demoHint">Аудиозаписи пока нет.</p>
-          : <audio key={track.id} controls preload="metadata" src={'/api/tracks/' + track.id + '/audio'} aria-label={track.title} />}
+          : <audio key={track.id} controls preload="metadata" src={audioUrl} aria-label={track.title} />}
         <section className="song">
           <header><h2>Текст песни</h2><button className="toggle" aria-pressed={chords}
             aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}

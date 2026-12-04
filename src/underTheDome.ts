@@ -1,7 +1,17 @@
+/// <reference types="vite/client" />
+
+const recordings = import.meta.glob<string>('/local-audio/pod-kolpakom.mp3', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+})
+
+export const domeAudio = recordings['/local-audio/pod-kolpakom.mp3']
+
 export const underTheDome = {
   id: 'pod-kolpakom',
   title: 'Под колпаком',
-  artist: '',
+  artist: 'NikroFil',
   strumming: 'Бой «шестёрка» · ↓ ↓ ↑ ↑ ↓ ↑',
   notes: {},
   lyrics: `Куплет 1
