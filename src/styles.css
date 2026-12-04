@@ -119,3 +119,15 @@ article.exclusive { border: 3px double #d5ac5d; }
 .folderTracks { display: grid; gap: 3px; padding-bottom: 10px; }
 .folderTracks .track { width: 100%; }
 .track:disabled { cursor: default; background: transparent; }
+.featured { margin-bottom: 12px; }
+.videoLink { padding: 14px 32px 0; }
+.videoLink a { color: var(--accent); }
+@media (max-width: 730px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .brand { flex-shrink: 0; }
+  .account { justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+  .trackInfo { min-width: 0; }
+  .videoLink { padding: 12px 18px 0; }
+  .trackFolder summary, .unlock { min-height: 44px; }
+  input, textarea { font-size: 16px; }
+}

@@ -46,13 +46,24 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
     </div>) : <p className="muted">К этому треку пока нет текста.</p>}</div>
 }
 
+type AccessState = {
+  premium: boolean
+  collection: boolean
+  lyrics: Record<string, string>
+  videos: Record<string, string>
+}
+
+const lockedAccess: AccessState = { premium: false, collection: false, lyrics: {}, videos: {} }
+
 function App() {
+  const [access, setAccess] = useState(lockedAccess)
+  const playerPanel = useRef<HTMLElement>(null)
   const [name, setName] = useState('')
   const [tracks, setTracks] = useState<Track[]>([])
   const [selected, setSelected] = useState(defaultTrack.id)
   const [chords, setChords] = useState(false)
   const [note, setNote] = useState('')
-  const [modal, setModal] = useState<'login' | 'upload' | null>(null)
+  const [modal, setModal] = useState<'login' | 'upload' | 'access' | null>(null)
   const [error, setError] = useState('')
   const [loginName, setLoginName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -63,21 +74,35 @@ function App() {
     ?? publicTracks.find(item => item.id === selected)
     ?? defaultTrack
   const exclusive = track === firstVersion
-  const preview = exclusive && name !== "Никита"
-  const libraryAudio = tracks.some(item => item.id === track.id)
-    ? '/api/tracks/' + track.id + '/audio'
-    : recordings['/local-audio/' + track.id + '.mp3'] ?? recordings['/local-audio/' + track.id + '.wav']
+  const personal = tracks.some(item => item.id === track.id)
+  const scope = exclusive ? 'premium' : !personal && !track.album ? 'collection' : null
+  const locked = scope !== null && !access[scope]
+  const preview = exclusive && locked
+  let audioUrl = recordings['/local-audio/' + track.id + '.mp3']
+  if (personal) audioUrl = '/api/tracks/' + track.id + '/audio'
+  if (exclusive) audioUrl = preview ? '/api/first-version/preview' : '/api/first-version/audio'
+  if (scope === 'collection') audioUrl = locked ? '' : '/api/collection/' + track.id + '/audio'
 
-  const audioUrl = exclusive ? (preview ? '/api/first-version/preview' : '/api/first-version/audio') : libraryAudio
+  const displayed = scope === 'collection' ? { ...track, lyrics: access.lyrics[track.id] ?? track.lyrics } : track
 
-  function unlock() {
-    setLoginName('Никита')
-    open('login')
+  function choose(id: string) {
+    setSelected(id)
+    setError('')
+    if (window.matchMedia('(max-width: 730px)').matches) {
+      requestAnimationFrame(() => playerPanel.current?.scrollIntoView({ block: 'start' }))
+    }
+  }
+
+  async function refreshAccess() {
+    setAccess(await request<AccessState>('/api/access', { cache: 'no-store' }))
   }
 
   useEffect(() => {
     const controller = new AbortController()
     const options = { signal: controller.signal }
+    void request<AccessState>('/api/access', { ...options, cache: 'no-store' })
+      .then(setAccess)
+      .catch(() => { if (!controller.signal.aborted) setError('Не удалось проверить доступ') })
     void fetch('/api/me', options).then(async response => {
       if (!response.ok) return
       const session: { name: string } = await response.json()
@@ -89,7 +114,7 @@ function App() {
     return () => controller.abort()
   }, [])
 
-  function open(form: 'login' | 'upload') {
+  function open(form: 'login' | 'upload' | 'access') {
     setError('')
     setModal(form)
   }
@@ -101,13 +126,20 @@ function App() {
     setBusy(true)
     setError('')
     try {
-      if (modal === 'login') {
+      if (modal === 'access' && scope) {
+        await request('/api/access/' + scope, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ code: data.get('code') }),
+        })
+        await refreshAccess()
+      } else if (modal === 'login') {
         const account = await request<{ name: string }>('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ name: data.get('name'), code: data.get('code') ?? '' }),
         })
         const library = await request<Track[]>('/api/tracks')
+        await refreshAccess()
         setName(account.name)
         setTracks(library)
         setSelected(exclusive ? firstVersion.id : (library[0]?.id ?? defaultTrack.id))
@@ -127,6 +159,7 @@ function App() {
   async function logout() {
     try {
       await request('/api/logout', { method: 'POST' })
+      setAccess(lockedAccess)
       setName('')
       setTracks([])
       setSelected(defaultTrack.id)
@@ -139,12 +172,17 @@ function App() {
   return <>
     <div className="top"><div className="topInner"><div className="brand"><span>♫</span> My Music</div>
       {name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
-        : <button className="quiet" onClick={() => open('login')}>Войти</button>}
+        : <div className="account">{(access.collection || access.premium) && <button className="quiet" onClick={logout}>Закрыть доступ</button>}
+          <button className="quiet" onClick={() => open('login')}>Войти</button></div>}
     </div></div>
     <main className="layout">
       <aside>
         <h2>Библиотека</h2>
         <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
+        <button type="button" className="track goldTrack featured" onClick={() => choose(firstVersion.id)}>
+          <span className="trackIcon" aria-hidden="true">♪</span>
+          <span><strong>Под колпаком</strong><small>Премиум · Первая версия</small></span>
+        </button>
         <nav aria-label="Треки">
           {folders.map(folder => (
             <details className="trackFolder" key={folder.title}>
@@ -157,7 +195,7 @@ function App() {
                 {folder.tracks.map(item => (
                   <button type="button" key={item.id} disabled={item.missing}
                     className={item === firstVersion ? 'track goldTrack' : 'track'}
-                    aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
+                    aria-current={track.id === item.id ? 'true' : undefined} onClick={() => choose(item.id)}>
                     <span className="trackIcon" aria-hidden="true">♪</span>
                     <span><strong>{item.title}</strong>
                       <small>{item.missing ? 'Нет записи' : item.artist || item.credit || item.durationLabel || 'Без исполнителя'}</small>
@@ -169,7 +207,7 @@ function App() {
           ))}
         </nav>
       </aside>
-      <article className={exclusive ? "exclusive" : undefined}>
+      <article ref={playerPanel} className={exclusive ? "exclusive" : undefined}>
         <div className="hero">
           <div className="cover" aria-hidden="true"><div className="record"><i /></div></div>
           <div className="trackInfo">{exclusive && <span className="goldLabel">Эксклюзив</span>}<h1>{track.title}</h1>{track.artist && <p>{track.artist}</p>}</div>
@@ -178,24 +216,27 @@ function App() {
         {track.album && <p className="demoHint">Альбом «{track.album}»</p>}
         {track.credit && <p className="demoHint">{track.credit}</p>}
         {!audioUrl
-          ? <p className="demoHint">Аудиозаписи пока нет.</p>
-          : <audio key={audioUrl} controls preload="metadata" src={audioUrl} aria-label={track.title} />}
-        {!track.audioOnly && <section className="song">
-          <header><h2>{track.draft ? "Черновик расшифровки" : track.id === defaultTrack.id ? "Текст «Под колпаком»" : "Текст песни"}</h2>{track.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
+          ? locked ? null : <p className="demoHint">Аудиозаписи пока нет.</p>
+          : <audio key={audioUrl} controls preload="metadata" src={audioUrl} aria-label={track.title}
+            onError={() => { if (scope && !locked) void refreshAccess().catch(() => setError('Не удалось загрузить аудио')) }} />}
+        {!locked && access.videos[track.id] && <p className="videoLink"><a href={access.videos[track.id]} target="_blank" rel="noopener noreferrer">Смотреть на YouTube ↗</a></p>}
+        {(locked || !track.audioOnly) && <section className="song">
+          <header><h2>{track.draft ? "Черновик расшифровки" : track.audioOnly ? "Доступ к записи" : "Текст песни"}</h2>{!locked && displayed.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
             aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
             onClick={() => setChords(!chords)}>♫</button>}</header>
-          {preview ? <div className="lockedSong">
+          {locked ? <div className="lockedSong">
             <div className="blurredLines" aria-hidden="true"><i /><i /><i /><i /></div>
-            <button className="unlock" onClick={unlock}>Открыть по личному коду</button>
-          </div> : <Lyrics track={track} chords={chords} onNote={setNote} />}
+            <button className="unlock" onClick={() => open('access')}>{exclusive ? 'Открыть премиум по коду' : 'Открыть коллекцию по коду'}</button>
+          </div> : <Lyrics track={displayed} chords={chords} onNote={setNote} />}
         </section>}
         {error && !modal && <p role="alert" className="error">{error}</p>}
       </article>
     </main>
     {note && <Modal title={note} onClose={() => setNote('')}><p className="noteBody">{track.notes[note]}</p></Modal>}
-    {modal && <Modal title={modal === 'login' ? 'Вход в библиотеку' : 'Новый трек'} onClose={() => { if (!busy) setModal(null) }}>
+    {modal && <Modal title={modal === 'access' ? (exclusive ? 'Код премиум-трека' : 'Код коллекции') : modal === 'login' ? 'Вход в библиотеку' : 'Новый трек'} onClose={() => { if (!busy) setModal(null) }}>
       <form onSubmit={submit}>
-        {modal === 'login' ? <><label>Имя<input name="name" required maxLength={60} autoComplete="username" value={loginName} onChange={event => setLoginName(event.target.value)} /></label>
+        {modal === 'access' ? <label>Код доступа<input name="code" type="password" inputMode="numeric" required maxLength={128} autoComplete="off" /></label>
+          : modal === 'login' ? <><label>Имя<input name="name" required maxLength={60} autoComplete="username" value={loginName} onChange={event => setLoginName(event.target.value)} /></label>
           {loginName.trim().toLowerCase() === "никита" && <label>Личный код<input name="code" type="password" required maxLength={128} autoComplete="current-password" /></label>}</> : <>
           <label>Название<input name="title" required maxLength={180} /></label>
           <label>Исполнитель<input name="artist" maxLength={180} /></label>
@@ -204,7 +245,7 @@ function App() {
           <label>Аннотации<textarea name="notes" rows={3} maxLength={40000} placeholder="Фраза из песни | Пояснение" /></label>
         </>}
         {error && <p role="alert" className="error">{error}</p>}
-        <button className="primary" disabled={busy}>{busy ? 'Подожди…' : modal === 'login' ? 'Войти' : 'Сохранить трек'}</button>
+        <button className="primary" disabled={busy}>{busy ? 'Подожди…' : modal === 'access' ? 'Открыть' : modal === 'login' ? 'Войти' : 'Сохранить трек'}</button>
       </form>
     </Modal>}
   </>

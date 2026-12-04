@@ -4,10 +4,10 @@ import sqlite3
 import secrets
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -40,6 +40,12 @@ def database():
 
 with database() as db:
     db.executescript("""
+        CREATE TABLE IF NOT EXISTS audio_grants (
+            token TEXT PRIMARY KEY, scope TEXT NOT NULL, expires INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS code_attempts (
+            client TEXT, scope TEXT, failures INTEGER, started INTEGER, PRIMARY KEY (client, scope)
+        );
         CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS verified_sessions (token TEXT PRIMARY KEY);
@@ -98,8 +104,12 @@ def login(payload: Name, response: Response):
 
 
 @app.post("/api/logout")
-def logout(response: Response, music_session: Annotated[str | None, Cookie()] = None):
+def logout(request: Request, response: Response, music_session: Annotated[str | None, Cookie()] = None):
     with database() as db:
+        for scope in ACCESS_KEYS:
+            cookie = f"audio_{scope}"
+            db.execute("DELETE FROM audio_grants WHERE token = ?", (request.cookies.get(cookie),))
+            response.delete_cookie(cookie)
         db.execute("DELETE FROM verified_sessions WHERE token = ?", (music_session,))
         db.execute("DELETE FROM sessions WHERE token = ?", (music_session,))
     response.delete_cookie("music_session")
@@ -163,6 +173,84 @@ def upload(
             "notes": annotations}
 
 
+AccessScope = Literal["premium", "collection"]
+ACCESS_KEYS = {scope: DATA / f"{scope}-access.txt" for scope in ("premium", "collection")}
+COLLECTION_FILES = {
+    "pod-kolpakom-2": "pod-kolpakom-2.wav",
+    **{name: f"{name}.mp3" for name in (
+        "pod-kolpakom-jazz", "kosmos-fyuche", "penumbra", "vazhno-beat", "yaponskaya",
+        "akkordeon", "struny-v-temnote", "anzorchik", "my-v-ray",
+    )},
+}
+
+
+class AccessCode(BaseModel):
+    code: str = Field(min_length=1, max_length=128)
+
+
+def has_access(request: Request, scope: AccessScope) -> bool:
+    token = request.cookies.get(f"audio_{scope}")
+    with database() as db:
+        grant = db.execute(
+            "SELECT 1 FROM audio_grants WHERE token = ? AND scope = ? AND expires > unixepoch()",
+            (token, scope),
+        ).fetchone()
+    return grant is not None
+
+
+@app.get("/api/access")
+def access_state(request: Request, response: Response):
+    response.headers["Cache-Control"] = "private, no-store"
+    collection = has_access(request, "collection")
+    lyrics_file = DATA / "collection-lyrics.json"
+    lyrics = json.loads(lyrics_file.read_text(encoding="utf8")) if collection and lyrics_file.is_file() else {}
+    videos = {"my-v-ray": "https://www.youtube.com/watch?v=7magaP-F-1E"} if collection else {}
+    return {"premium": has_access(request, "premium"), "collection": collection, "lyrics": lyrics, "videos": videos}
+
+
+@app.post("/api/access/{scope}")
+def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, response: Response):
+    key_file = ACCESS_KEYS[scope]
+    if not key_file.is_file():
+        raise HTTPException(503, "Код доступа пока не настроен")
+    key = key_file.read_text(encoding="utf8").strip()
+    valid = bool(key) and secrets.compare_digest(key.encode(), payload.code.encode())
+    client = request.client.host if request.client else "local"
+    with database() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM code_attempts WHERE started <= unixepoch() - 60")
+        row = db.execute("SELECT failures FROM code_attempts WHERE client = ? AND scope = ?", (client, scope)).fetchone()
+        if row and row["failures"] >= 10:
+            raise HTTPException(429, "Много попыток. Попробуй через минуту.")
+        if valid:
+            token = secrets.token_urlsafe(32)
+            db.execute("DELETE FROM code_attempts WHERE client = ? AND scope = ?", (client, scope))
+            db.execute("DELETE FROM audio_grants WHERE expires <= unixepoch() OR token = ?", (request.cookies.get(f"audio_{scope}"),))
+            db.execute("INSERT INTO audio_grants VALUES (?, ?, unixepoch() + 43200)", (token, scope))
+        else:
+            db.execute(
+                "INSERT INTO code_attempts VALUES (?, ?, 1, unixepoch()) ON CONFLICT(client,scope) "
+                "DO UPDATE SET failures = failures + 1", (client, scope),
+            )
+    if not valid:
+        raise HTTPException(403, "Неверный код")
+    response.set_cookie(f"audio_{scope}", token, httponly=True, samesite="strict", max_age=43200)
+    return {"ok": True}
+
+
+@app.get("/api/collection/{track_id}/audio")
+def collection_audio(track_id: str, request: Request):
+    if not has_access(request, "collection"):
+        raise HTTPException(403, "Введи код коллекции")
+    filename = COLLECTION_FILES.get(track_id)
+    if filename is None:
+        raise HTTPException(404, "Трек не найден")
+    path = ROOT / "local-audio" / filename
+    if not path.is_file():
+        raise HTTPException(404, "Запись пока недоступна")
+    return FileResponse(path, media_type=AUDIO_TYPES[path.suffix], headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/api/first-version/preview")
 def first_preview():
     path = DATA / "first-preview.wav"
@@ -172,8 +260,8 @@ def first_preview():
 
 
 @app.get("/api/first-version/audio")
-def first_audio(user: User):
-    if user != "Никита":
+def first_audio(request: Request):
+    if not has_access(request, "premium"):
         raise HTTPException(403, "Нужен доступ к первой версии")
     path = DATA / "first-version.mp3"
     if not path.is_file():
