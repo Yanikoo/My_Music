@@ -1,0 +1,184 @@
+import { createRoot } from 'react-dom/client'
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import './styles.css'
+
+type Track = {
+  id: string
+  title: string
+  artist: string
+  lyrics: string
+  notes: Record<string, string>
+}
+
+const demo: Track = {
+  id: 'demo',
+  title: 'После полуночи',
+  artist: 'Демо для My Music',
+  lyrics: '[Am]Город дышит после полуночи\n[F]Тёплый свет дрожит в окне\n[C]Я оставил шум на перекрёстке\n[G]Чтобы снова слышать тишину\n\n[Am]Там, где утро тронет крыши\n[F]Кто-то выключит фонарь\n[C]И пока ещё никто не слышит\n[G]Я сыграю всё сначала',
+  notes: { 'шум на перекрёстке': 'Место, где расходятся дороги и заканчивается дневная суета.' },
+}
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, options)
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null)
+    throw new Error(typeof payload?.detail === 'string' ? payload.detail : 'Проверь поля и попробуй ещё раз')
+  }
+  return response.json()
+}
+
+function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => { dialog.current?.showModal() }, [])
+  return <dialog ref={dialog} aria-label={title}
+    onCancel={event => { event.preventDefault(); onClose() }}
+    onClick={event => { if (event.target === event.currentTarget) onClose() }}>
+    <section className="dialogBody">
+      <header><h2>{title}</h2><button type="button" className="close" aria-label="Закрыть" onClick={onClose}>×</button></header>
+      {children}
+    </section>
+  </dialog>
+}
+
+function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNote: (phrase: string) => void }) {
+  const phrases = Object.keys(track.notes).filter(Boolean).sort((a, b) => b.length - a.length)
+  const pattern = phrases.length
+    ? new RegExp('(' + phrases.map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'g')
+    : null
+
+  return <div className="lyrics">{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
+    <div className={chords && line.includes('[') ? 'lyricLine chordLine' : 'lyricLine'} key={index}>
+      {line.split(/(\[[^\[\]\n]+\])/g).map((part, partIndex) => partIndex % 2
+        ? chords && <span className="chord" key={partIndex}>{part.slice(1, -1)}</span>
+        : <span key={partIndex}>{(pattern ? part.split(pattern) : [part]).map((text, textIndex) =>
+          Object.hasOwn(track.notes, text)
+            ? <button key={textIndex} className="annotation" type="button" onClick={() => onNote(text)}>{text}</button>
+            : text)}</span>)}
+    </div>) : <p className="muted">К этому треку пока нет текста.</p>}</div>
+}
+
+function App() {
+  const [name, setName] = useState('')
+  const [tracks, setTracks] = useState<Track[]>([])
+  const [selected, setSelected] = useState('demo')
+  const [chords, setChords] = useState(false)
+  const [note, setNote] = useState('')
+  const [modal, setModal] = useState<'login' | 'upload' | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const track = tracks.find(item => item.id === selected) ?? demo
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const options = { signal: controller.signal }
+    void fetch('/api/me', options).then(async response => {
+      if (!response.ok) return
+      const session: { name: string } = await response.json()
+      const library = await request<Track[]>('/api/tracks', options)
+      setName(session.name)
+      setTracks(library)
+      setSelected(library[0]?.id ?? demo.id)
+    }).catch(() => { if (!controller.signal.aborted) setError('Не удалось загрузить библиотеку') })
+    return () => controller.abort()
+  }, [])
+
+  function open(form: 'login' | 'upload') {
+    setError('')
+    setModal(form)
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (busy) return
+    const data = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      if (modal === 'login') {
+        const account = await request<{ name: string }>('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: data.get('name') }),
+        })
+        const library = await request<Track[]>('/api/tracks')
+        setName(account.name)
+        setTracks(library)
+        setSelected(library[0]?.id ?? demo.id)
+      } else {
+        const uploaded = await request<Track>('/api/tracks', { method: 'POST', body: data })
+        setTracks(previous => [uploaded, ...previous])
+        setSelected(uploaded.id)
+      }
+      setModal(null)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Действие не удалось')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function logout() {
+    try {
+      await request('/api/logout', { method: 'POST' })
+      setName('')
+      setTracks([])
+      setSelected(demo.id)
+      setError('')
+    } catch {
+      setError('Не удалось выйти. Попробуй ещё раз.')
+    }
+  }
+
+  return <>
+    <div className="top"><div className="topInner"><div className="brand"><span>♫</span> My Music</div>
+      {name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
+        : <button className="quiet" onClick={() => open('login')}>Войти</button>}
+    </div></div>
+    <main className="layout">
+      <aside>
+        <h2>Библиотека</h2>
+        <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
+        <nav aria-label="Треки">
+          {[...tracks, demo].map(item => <button className="track" key={item.id}
+            aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
+            <span className="trackIcon" aria-hidden="true">♪</span>
+            <span><strong>{item.title}</strong><small>{item.artist || 'Без исполнителя'}</small></span>
+          </button>)}
+        </nav>
+      </aside>
+      <article>
+        <div className="hero">
+          <div className="cover" aria-hidden="true"><div className="record"><i /></div></div>
+          <div className="trackInfo"><h1>{track.title}</h1><p>{track.artist || 'Без исполнителя'}</p></div>
+        </div>
+        {track.id === demo.id
+          ? <p className="demoHint">Добавь свой аудиофайл, чтобы послушать трек.</p>
+          : <audio key={track.id} controls preload="metadata" src={'/api/tracks/' + track.id + '/audio'} aria-label={track.title} />}
+        <section className="song">
+          <header><h2>Текст песни</h2><button className="toggle" aria-pressed={chords}
+            aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
+            onClick={() => setChords(!chords)}>♫</button></header>
+          <Lyrics track={track} chords={chords} onNote={setNote} />
+        </section>
+        {error && !modal && <p role="alert" className="error">{error}</p>}
+      </article>
+    </main>
+    {note && <Modal title={note} onClose={() => setNote('')}><p className="noteBody">{track.notes[note]}</p></Modal>}
+    {modal && <Modal title={modal === 'login' ? 'Вход в библиотеку' : 'Новый трек'} onClose={() => { if (!busy) setModal(null) }}>
+      <form onSubmit={submit}>
+        {modal === 'login' ? <label>Имя<input name="name" required maxLength={60} autoComplete="username" /></label> : <>
+          <label>Название<input name="title" required maxLength={180} /></label>
+          <label>Исполнитель<input name="artist" maxLength={180} /></label>
+          <label>Аудио до 80 МБ<input name="audio" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,.webm" required /></label>
+          <label>Текст и аккорды<textarea name="lyrics" rows={5} maxLength={80000} placeholder="[Am]Первая строка песни" /></label>
+          <label>Аннотации<textarea name="notes" rows={3} maxLength={40000} placeholder="Фраза из песни | Пояснение" /></label>
+        </>}
+        {error && <p role="alert" className="error">{error}</p>}
+        <button className="primary" disabled={busy}>{busy ? 'Подожди…' : modal === 'login' ? 'Войти' : 'Сохранить трек'}</button>
+      </form>
+    </Modal>}
+  </>
+}
+
+createRoot(document.getElementById('root')!).render(<App />)
