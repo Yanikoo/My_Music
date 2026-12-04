@@ -11,6 +11,8 @@ type Track = {
   title: string
   artist: string
   lyrics: string
+  instrumental?: boolean
+  album?: string
   credit?: string
   draft?: boolean
   strumming?: string
@@ -160,7 +162,8 @@ function App() {
         <h2>Библиотека</h2>
         <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
         <nav aria-label="Треки">
-          {library.map(item => <div key={item.id}>
+          {library.map((item, index) => <div key={item.id}>
+            {item.album && item.album !== library[index - 1]?.album && <h3 className="albumTitle">Альбом «{item.album}»</h3>}
             {name === 'Никита' && tracks.length > 0 && item === tracks[0] && <h3>Личные записи</h3>}
             {name === 'Никита' && tracks.length > 0 && item === underTheDome && <h3>Общая библиотека</h3>}
             <button className={item === firstVersion ? "track goldTrack" : "track"} key={item.id}
@@ -176,12 +179,13 @@ function App() {
           <div className="trackInfo">{exclusive && <span className="goldLabel">Эксклюзив</span>}<h1>{track.title}</h1>{track.artist && <p>{track.artist}</p>}</div>
         </div>
         {preview && <p className="demoHint">Предпрослушивание · 5 секунд</p>}
+        {track.album && <p className="demoHint">Альбом «{track.album}»</p>}
         {track.credit && <p className="demoHint">{track.credit}</p>}
         {track.id === underTheDome.id && audioUrl && <p className="demoHint">Запись «Злой хиппи»</p>}
         {!audioUrl
           ? <p className="demoHint">Аудиозаписи пока нет.</p>
           : <audio key={audioUrl} controls preload="metadata" src={audioUrl} aria-label={track.title} />}
-        <section className="song">
+        {!track.instrumental && <section className="song">
           <header><h2>{track.draft ? "Черновик расшифровки" : "Текст песни"}</h2>{track.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
             aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
             onClick={() => setChords(!chords)}>♫</button>}</header>
@@ -189,7 +193,7 @@ function App() {
             <div className="blurredLines" aria-hidden="true"><i /><i /><i /><i /></div>
             <button className="unlock" onClick={unlock}>Открыть по личному коду</button>
           </div> : <Lyrics track={track} chords={chords} onNote={setNote} />}
-        </section>
+        </section>}
         {error && !modal && <p role="alert" className="error">{error}</p>}
       </article>
     </main>

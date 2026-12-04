@@ -88,3 +88,4 @@ article.exclusive { border: 3px double #d5ac5d; }
 .blurredLines i { width: 78%; height: 9px; background: #8f816c; border-radius: 5px; }
 .blurredLines i:nth-child(even) { width: 55%; }
 .unlock { position: absolute; border: 1px solid #b8934f; border-radius: 10px; padding: 12px 17px; background: #29251f; color: #ffe3a4; }
+.albumTitle { margin: 18px 9px 8px; font-size: 15px; color: var(--muted); }
