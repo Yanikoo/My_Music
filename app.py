@@ -163,6 +163,24 @@ def upload(
             "notes": annotations}
 
 
+@app.get("/api/first-version/preview")
+def first_preview():
+    path = DATA / "first-preview.wav"
+    if not path.is_file():
+        raise HTTPException(404, "Фрагмент пока недоступен")
+    return FileResponse(path, media_type="audio/wav")
+
+
+@app.get("/api/first-version/audio")
+def first_audio(user: User):
+    if user != "Никита":
+        raise HTTPException(403, "Нужен доступ к первой версии")
+    path = DATA / "first-version.mp3"
+    if not path.is_file():
+        raise HTTPException(404, "Запись пока недоступна")
+    return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/api/tracks/{track_id}/audio")
 def stream(track_id: str, user: User):
     with database() as db:
