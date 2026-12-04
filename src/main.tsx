@@ -1,31 +1,11 @@
 import { recordings } from './recordings'
-import { transcribedTracks } from './transcribedTracks'
-import { underTheDome, underTheDomeJazz, underTheDomeWav } from './underTheDome'
+import { defaultTrack, firstVersion, publicFolders, publicTracks } from './library'
+import type { Track, TrackFolder } from './library'
+import { underTheDomeJazz } from './underTheDome'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import './styles.css'
-
-type Track = {
-  id: string
-  title: string
-  artist: string
-  lyrics: string
-  instrumental?: boolean
-  album?: string
-  credit?: string
-  draft?: boolean
-  strumming?: string
-  notes: Record<string, string>
-}
-
-const firstVersion: Track = {
-  id: 'first-version',
-  title: 'Под колпаком · Первая версия',
-  artist: 'NikroFil',
-  lyrics: '',
-  notes: {},
-}
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options)
@@ -69,15 +49,19 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
 function App() {
   const [name, setName] = useState('')
   const [tracks, setTracks] = useState<Track[]>([])
-  const [selected, setSelected] = useState(underTheDome.id)
+  const [selected, setSelected] = useState(defaultTrack.id)
   const [chords, setChords] = useState(false)
   const [note, setNote] = useState('')
   const [modal, setModal] = useState<'login' | 'upload' | null>(null)
   const [error, setError] = useState('')
   const [loginName, setLoginName] = useState('')
   const [busy, setBusy] = useState(false)
-  const library: Track[] = [...tracks, underTheDome, firstVersion, underTheDomeJazz, underTheDomeWav, ...transcribedTracks]
-  const track: Track = library.find(item => item.id === selected) ?? underTheDome
+  const folders: TrackFolder[] = tracks.length
+    ? [{ title: 'Личные записи', tracks }, ...publicFolders]
+    : publicFolders
+  const track = tracks.find(item => item.id === selected)
+    ?? publicTracks.find(item => item.id === selected)
+    ?? defaultTrack
   const exclusive = track === firstVersion
   const preview = exclusive && name !== "Никита"
   const libraryAudio = tracks.some(item => item.id === track.id)
@@ -100,7 +84,7 @@ function App() {
       const library = await request<Track[]>('/api/tracks', options)
       setName(session.name)
       setTracks(library)
-      setSelected(library[0]?.id ?? underTheDome.id)
+      setSelected(library[0]?.id ?? defaultTrack.id)
     }).catch(() => { if (!controller.signal.aborted) setError('Не удалось загрузить библиотеку') })
     return () => controller.abort()
   }, [])
@@ -126,7 +110,7 @@ function App() {
         const library = await request<Track[]>('/api/tracks')
         setName(account.name)
         setTracks(library)
-        setSelected(exclusive ? firstVersion.id : (library[0]?.id ?? underTheDome.id))
+        setSelected(exclusive ? firstVersion.id : (library[0]?.id ?? defaultTrack.id))
       } else {
         const uploaded = await request<Track>('/api/tracks', { method: 'POST', body: data })
         setTracks(previous => [uploaded, ...previous])
@@ -145,7 +129,7 @@ function App() {
       await request('/api/logout', { method: 'POST' })
       setName('')
       setTracks([])
-      setSelected(underTheDome.id)
+      setSelected(defaultTrack.id)
       setError('')
     } catch {
       setError('Не удалось выйти. Попробуй ещё раз.')
@@ -162,15 +146,27 @@ function App() {
         <h2>Библиотека</h2>
         <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
         <nav aria-label="Треки">
-          {library.map((item, index) => <div key={item.id}>
-            {item.album && item.album !== library[index - 1]?.album && <h3 className="albumTitle">Альбом «{item.album}»</h3>}
-            {name === 'Никита' && tracks.length > 0 && item === tracks[0] && <h3>Личные записи</h3>}
-            {name === 'Никита' && tracks.length > 0 && item === underTheDome && <h3>Общая библиотека</h3>}
-            <button className={item === firstVersion ? "track goldTrack" : "track"} key={item.id}
-            aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
-            <span className="trackIcon" aria-hidden="true">♪</span>
-            <span><strong>{item.title}</strong><small>{item.artist || item.credit || 'Без исполнителя'}</small></span>
-          </button></div>)}
+          {folders.map(folder => (
+            <details className="trackFolder" key={folder.title}>
+              <summary>
+                <span className="folderIcon" aria-hidden="true" />
+                <span>{folder.title}</span>
+                <span className="folderCount" aria-hidden="true">{folder.tracks.length}</span>
+              </summary>
+              <div className="folderTracks" role="group" aria-label={folder.title}>
+                {folder.tracks.map(item => (
+                  <button type="button" key={item.id} disabled={item.missing}
+                    className={item === firstVersion ? 'track goldTrack' : 'track'}
+                    aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
+                    <span className="trackIcon" aria-hidden="true">♪</span>
+                    <span><strong>{item.title}</strong>
+                      <small>{item.missing ? 'Нет записи' : item.artist || item.credit || item.durationLabel || 'Без исполнителя'}</small>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </details>
+          ))}
         </nav>
       </aside>
       <article className={exclusive ? "exclusive" : undefined}>
@@ -181,12 +177,11 @@ function App() {
         {preview && <p className="demoHint">Предпрослушивание · 5 секунд</p>}
         {track.album && <p className="demoHint">Альбом «{track.album}»</p>}
         {track.credit && <p className="demoHint">{track.credit}</p>}
-        {track.id === underTheDome.id && audioUrl && <p className="demoHint">Запись «Злой хиппи»</p>}
         {!audioUrl
           ? <p className="demoHint">Аудиозаписи пока нет.</p>
           : <audio key={audioUrl} controls preload="metadata" src={audioUrl} aria-label={track.title} />}
-        {!track.instrumental && <section className="song">
-          <header><h2>{track.draft ? "Черновик расшифровки" : "Текст песни"}</h2>{track.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
+        {!track.audioOnly && <section className="song">
+          <header><h2>{track.draft ? "Черновик расшифровки" : track.id === defaultTrack.id ? "Текст «Под колпаком»" : "Текст песни"}</h2>{track.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
             aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
             onClick={() => setChords(!chords)}>♫</button>}</header>
           {preview ? <div className="lockedSong">
