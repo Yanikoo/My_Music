@@ -1,6 +1,7 @@
 import json
 import os
 import sqlite3
+import secrets
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
@@ -14,6 +15,13 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("MY_MUSIC_DATA", ROOT / "data"))
 DATA.mkdir(parents=True, exist_ok=True)
+PROFILE_KEY = DATA / "nikita-access.txt"
+try:
+    with PROFILE_KEY.open("x", encoding="utf8") as key_file:
+        key_file.write(secrets.token_urlsafe(18))
+except FileExistsError:
+    pass
+
 AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
                ".m4a": "audio/mp4", ".flac": "audio/flac", ".webm": "audio/webm"}
 app = FastAPI(title="My Music")
@@ -34,6 +42,7 @@ with database() as db:
     db.executescript("""
         CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS verified_sessions (token TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS tracks (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
             artist TEXT NOT NULL, lyrics TEXT NOT NULL, notes TEXT NOT NULL,
@@ -44,11 +53,22 @@ with database() as db:
 
 class Name(BaseModel):
     name: str = Field(min_length=1, max_length=60)
+    code: str = Field(default="", max_length=128)
+
+
+def profile_key(name: str) -> str | None:
+    if name.casefold() == "никита":
+        return PROFILE_KEY.read_text(encoding="utf8").strip() if PROFILE_KEY.is_file() else ""
+    return None
 
 
 def current_user(music_session: Annotated[str | None, Cookie()] = None) -> str:
     with database() as db:
         session = db.execute("SELECT name FROM sessions WHERE token = ?", (music_session,)).fetchone()
+        if session and profile_key(session["name"]) is not None:
+            verified = db.execute("SELECT 1 FROM verified_sessions WHERE token = ?", (music_session,)).fetchone()
+            if not verified:
+                raise HTTPException(401, "Войди с личным кодом")
     if session is None:
         raise HTTPException(401, "Войди по имени")
     return session["name"]
@@ -62,9 +82,16 @@ def login(payload: Name, response: Response):
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Введи имя")
+    key = profile_key(name)
+    if key is not None:
+        if not key or not secrets.compare_digest(payload.code.encode(), key.encode()):
+            raise HTTPException(403, "Для входа нужен личный код Никиты")
+        name = "Никита"
     token = uuid4().hex
     with database() as db:
         db.execute("INSERT OR IGNORE INTO accounts VALUES (?)", (name,))
+        if key is not None:
+            db.execute("INSERT INTO verified_sessions VALUES (?)", (token,))
         db.execute("INSERT INTO sessions VALUES (?, ?)", (token, name))
     response.set_cookie("music_session", token, httponly=True, samesite="strict")
     return {"name": name}
@@ -73,6 +100,7 @@ def login(payload: Name, response: Response):
 @app.post("/api/logout")
 def logout(response: Response, music_session: Annotated[str | None, Cookie()] = None):
     with database() as db:
+        db.execute("DELETE FROM verified_sessions WHERE token = ?", (music_session,))
         db.execute("DELETE FROM sessions WHERE token = ?", (music_session,))
     response.delete_cookie("music_session")
     return {"ok": True}

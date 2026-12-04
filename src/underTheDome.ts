@@ -99,3 +99,9 @@ export const underTheDomeJazz = {
   notes: underTheDome.notes,
   lyrics: underTheDome.lyrics.replace(/\[(Am|C|G|D)\]/g, ''),
 }
+
+export const underTheDomeWav = {
+  ...underTheDome,
+  id: 'pod-kolpakom-2',
+  title: 'Под колпаком 2.0 (WAV)',
+}

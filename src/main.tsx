@@ -1,6 +1,6 @@
 import { recordings } from './recordings'
 import { transcribedTracks } from './transcribedTracks'
-import { underTheDome, underTheDomeJazz } from './underTheDome'
+import { underTheDome, underTheDomeJazz, underTheDomeWav } from './underTheDome'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -11,17 +11,10 @@ type Track = {
   title: string
   artist: string
   lyrics: string
+  credit?: string
   draft?: boolean
   strumming?: string
   notes: Record<string, string>
-}
-
-const demo: Track = {
-  id: 'demo',
-  title: 'После полуночи',
-  artist: 'Демо для My Music',
-  lyrics: '[Am]Город дышит после полуночи\n[F]Тёплый свет дрожит в окне\n[C]Я оставил шум на перекрёстке\n[G]Чтобы снова слышать тишину\n\n[Am]Там, где утро тронет крыши\n[F]Кто-то выключит фонарь\n[C]И пока ещё никто не слышит\n[G]Я сыграю всё сначала',
-  notes: { 'шум на перекрёстке': 'Место, где расходятся дороги и заканчивается дневная суета.' },
 }
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -71,12 +64,13 @@ function App() {
   const [note, setNote] = useState('')
   const [modal, setModal] = useState<'login' | 'upload' | null>(null)
   const [error, setError] = useState('')
+  const [loginName, setLoginName] = useState('')
   const [busy, setBusy] = useState(false)
-  const library: Track[] = [...tracks, underTheDome, underTheDomeJazz, ...transcribedTracks, demo]
+  const library: Track[] = [...tracks, underTheDome, underTheDomeJazz, underTheDomeWav, ...transcribedTracks]
   const track: Track = library.find(item => item.id === selected) ?? underTheDome
   const audioUrl = tracks.some(item => item.id === track.id)
     ? '/api/tracks/' + track.id + '/audio'
-    : recordings['/local-audio/' + track.id + '.mp3']
+    : recordings['/local-audio/' + track.id + '.mp3'] ?? recordings['/local-audio/' + track.id + '.wav']
 
   useEffect(() => {
     const controller = new AbortController()
@@ -108,7 +102,7 @@ function App() {
         const account = await request<{ name: string }>('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: data.get('name') }),
+          body: JSON.stringify({ name: data.get('name'), code: data.get('code') ?? '' }),
         })
         const library = await request<Track[]>('/api/tracks')
         setName(account.name)
@@ -149,24 +143,28 @@ function App() {
         <h2>Библиотека</h2>
         <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
         <nav aria-label="Треки">
-          {library.map(item => <button className="track" key={item.id}
+          {library.map(item => <div key={item.id}>
+            {name === 'Никита' && tracks.length > 0 && item === tracks[0] && <h3>Личные записи</h3>}
+            {name === 'Никита' && tracks.length > 0 && item === underTheDome && <h3>Общая библиотека</h3>}
+            <button className="track" key={item.id}
             aria-current={track.id === item.id ? 'true' : undefined} onClick={() => setSelected(item.id)}>
             <span className="trackIcon" aria-hidden="true">♪</span>
-            <span><strong>{item.title}</strong><small>{item.artist || 'Без исполнителя'}</small></span>
-          </button>)}
+            <span><strong>{item.title}</strong><small>{item.artist || item.credit || 'Без исполнителя'}</small></span>
+          </button></div>)}
         </nav>
       </aside>
       <article>
         <div className="hero">
           <div className="cover" aria-hidden="true"><div className="record"><i /></div></div>
-          <div className="trackInfo"><h1>{track.title}</h1><p>{track.artist || 'Без исполнителя'}</p></div>
+          <div className="trackInfo"><h1>{track.title}</h1>{track.artist && <p>{track.artist}</p>}</div>
         </div>
+        {track.credit && <p className="demoHint">{track.credit}</p>}
         {track.id === underTheDome.id && audioUrl && <p className="demoHint">Запись «Злой хиппи»</p>}
         {!audioUrl
           ? <p className="demoHint">Аудиозаписи пока нет.</p>
           : <audio key={track.id} controls preload="metadata" src={audioUrl} aria-label={track.title} />}
         <section className="song">
-          <header><h2>{track.draft ? "Черновик расшифровки" : "Текст песни"}</h2>{!track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
+          <header><h2>{track.draft ? "Черновик расшифровки" : "Текст песни"}</h2>{track.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
             aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
             onClick={() => setChords(!chords)}>♫</button>}</header>
           <Lyrics track={track} chords={chords} onNote={setNote} />
@@ -177,7 +175,8 @@ function App() {
     {note && <Modal title={note} onClose={() => setNote('')}><p className="noteBody">{track.notes[note]}</p></Modal>}
     {modal && <Modal title={modal === 'login' ? 'Вход в библиотеку' : 'Новый трек'} onClose={() => { if (!busy) setModal(null) }}>
       <form onSubmit={submit}>
-        {modal === 'login' ? <label>Имя<input name="name" required maxLength={60} autoComplete="username" /></label> : <>
+        {modal === 'login' ? <><label>Имя<input name="name" required maxLength={60} autoComplete="username" value={loginName} onChange={event => setLoginName(event.target.value)} /></label>
+          {loginName.trim().toLowerCase() === "никита" && <label>Личный код<input name="code" type="password" required maxLength={128} autoComplete="current-password" /></label>}</> : <>
           <label>Название<input name="title" required maxLength={180} /></label>
           <label>Исполнитель<input name="artist" maxLength={180} /></label>
           <label>Аудио до 80 МБ<input name="audio" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,.webm" required /></label>
