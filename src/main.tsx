@@ -53,6 +53,7 @@ type AccessState = {
   videos: Record<string, string>
 }
 
+const publicRelease = import.meta.env.MODE === 'public-library'
 const lockedAccess: AccessState = { premium: false, collection: false, lyrics: {}, videos: {} }
 
 function App() {
@@ -81,6 +82,7 @@ function App() {
   let audioUrl = recordings['/local-audio/' + track.id + '.mp3']
   if (personal) audioUrl = '/api/tracks/' + track.id + '/audio'
   if (exclusive) audioUrl = preview ? '/api/first-version/preview' : '/api/first-version/audio'
+  if (preview && publicRelease) audioUrl = '/first-preview.wav'
   if (scope === 'collection') audioUrl = locked ? '' : '/api/collection/' + track.id + '/audio'
 
   const displayed = scope === 'collection' ? { ...track, lyrics: access.lyrics[track.id] ?? track.lyrics } : track
@@ -98,6 +100,7 @@ function App() {
   }
 
   useEffect(() => {
+    if (publicRelease) return
     const controller = new AbortController()
     const options = { signal: controller.signal }
     void request<AccessState>('/api/access', { ...options, cache: 'no-store' })
@@ -171,14 +174,14 @@ function App() {
 
   return <>
     <div className="top"><div className="topInner"><div className="brand"><span>♫</span> My Music</div>
-      {name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
+      {!publicRelease && (name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
         : <div className="account">{(access.collection || access.premium) && <button className="quiet" onClick={logout}>Закрыть доступ</button>}
-          <button className="quiet" onClick={() => open('login')}>Войти</button></div>}
+          <button className="quiet" onClick={() => open('login')}>Войти</button></div>)}
     </div></div>
     <main className="layout">
       <aside>
         <h2>Библиотека</h2>
-        <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>
+        {!publicRelease && <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>}
         <button type="button" className="track goldTrack featured" onClick={() => choose(firstVersion.id)}>
           <span className="trackIcon" aria-hidden="true">♪</span>
           <span><strong>Под колпаком</strong><small>Премиум · Первая версия</small></span>
@@ -226,7 +229,7 @@ function App() {
             onClick={() => setChords(!chords)}>♫</button>}</header>
           {locked ? <div className="lockedSong">
             <div className="blurredLines" aria-hidden="true"><i /><i /><i /><i /></div>
-            <button className="unlock" onClick={() => open('access')}>{exclusive ? 'Открыть премиум по коду' : 'Открыть коллекцию по коду'}</button>
+            {publicRelease ? <p>Для этой записи нужен личный доступ.</p> : <button className="unlock" onClick={() => open('access')}>{exclusive ? 'Открыть премиум по коду' : 'Открыть коллекцию по коду'}</button>}
           </div> : <Lyrics track={displayed} chords={chords} onNote={setNote} />}
         </section>}
         {error && !modal && <p role="alert" className="error">{error}</p>}
