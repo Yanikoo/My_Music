@@ -4,6 +4,7 @@ import type { Track, TrackFolder } from './library'
 import { useArrangement, ChordTools } from './chords'
 import type { ChordChart } from './chords'
 import { InstallApp, OfflineTrack } from './pwa'
+import { AnimatedBackground, Mascot } from './visuals'
 import { LyricsEditor, RichLyrics } from './LyricsEditor'
 import type { JSONContent } from '@tiptap/react'
 import { createRoot } from 'react-dom/client'
@@ -144,6 +145,7 @@ function App() {
   const [withoutEmail, setWithoutEmail] = useState(false)
   const [escapeCount, setEscapeCount] = useState(0)
   const [registering, setRegistering] = useState(false)
+  const [passwordLogin, setPasswordLogin] = useState(false)
   const [busy, setBusy] = useState(false)
   const folders: TrackFolder[] = tracks.length
     ? [{ title: 'Личные записи', tracks }, ...publicFolders]
@@ -248,10 +250,12 @@ function App() {
         })
         await refreshAccess()
       } else if (modal === 'login') {
+        const credentials = { name: data.get('name'), code: data.get('code') ?? '', email: !registering && withoutEmail ? '' : data.get('email') ?? '', password: data.get('password') ?? '' }
+        if (registering) await request('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) })
         const account = await request<{ name: string }>('/api/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: data.get('name'), code: data.get('code') ?? '', email: !registering && withoutEmail ? '' : data.get('email') ?? '' }),
+          body: JSON.stringify(credentials),
         })
         const library = await request<Track[]>('/api/tracks')
         await refreshAccess()
@@ -290,7 +294,7 @@ function App() {
         : <div className="account">{(access.collection || access.premium) && <button className="quiet" onClick={logout}>Закрыть доступ</button>}
           <button className="quiet" onClick={() => open('login')}>Войти</button><button className="quiet" onClick={() => { open('login'); setRegistering(true) }}>Регистрация</button></div>}</div>
     </div></div>
-    <main className="layout">
+    <AnimatedBackground theme={theme} /><main className="layout">
       <aside>
         <h2>Библиотека</h2>
         {!publicRelease && <button className="primary add" onClick={() => open(name ? 'upload' : 'login')}>＋ Добавить трек</button>}
@@ -350,11 +354,15 @@ function App() {
     {likesOpen && likes && <Modal title="Кто оценил" onClose={() => setLikesOpen(false)}><ul className="likesList">{likes.people.map((person, index) => <li key={index}>{person.name}{person.email && <> · {person.email}</>}</li>)}</ul></Modal>}
     {note && <Modal title={note} onClose={() => setNote('')}><p className="noteBody">{track.notes[note]}</p></Modal>}
     {modal && <Modal wide={modal === 'login'} title={modal === 'access' ? (exclusive ? 'Код премиум-трека' : 'Код коллекции') : modal === 'login' ? (registering ? 'Регистрация' : 'Вход в библиотеку') : 'Новый трек'} onClose={() => { if (!busy) setModal(null) }}>
+      <div className={modal === 'login' && registering ? 'registerLayout' : undefined}>
+      {modal === 'login' && registering && <Mascot side="left" />}
       <form onSubmit={submit}>
         {modal === 'access' ? <label>Код доступа<input name="code" type="password" inputMode="numeric" required maxLength={128} autoComplete="off" /></label>
           : modal === 'login' ? <><label>Имя<input name="name" required maxLength={60} autoComplete="username" value={loginName} onChange={event => setLoginName(event.target.value)} /></label>
           {(registering || !withoutEmail) && <label>Почта<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>}
-          {!registering && <div className="emailChoice">
+          {!registering && <label className="passwordOption"><input type="checkbox" checked={passwordLogin} onChange={event => setPasswordLogin(event.target.checked)} /> Войти с паролем</label>}
+          {(registering || passwordLogin) && <label>Пароль<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={registering ? 'new-password' : 'current-password'} /></label>}
+          {!registering && !passwordLogin && <div className="emailChoice">
             <label className={'emailToggle move' + escapeCount} onMouseEnter={() => { if (!withoutEmail) setEscapeCount(count => Math.min(count + 1, 5)) }}>
               <input type="checkbox" checked={withoutEmail} onChange={event => setWithoutEmail(event.target.checked)} /> Зайти без почты
             </label>
@@ -371,6 +379,8 @@ function App() {
         {error && <p role="alert" className="error">{error}</p>}
         <button className="primary" disabled={busy}>{busy ? 'Подожди…' : modal === 'access' ? 'Открыть' : modal === 'login' ? (registering ? 'Зарегистрироваться' : 'Войти') : 'Сохранить трек'}</button>
       </form>
+      {modal === 'login' && registering && <Mascot side="right" />}
+      </div>
     </Modal>}
   </>
 }

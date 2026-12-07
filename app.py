@@ -12,6 +12,7 @@ from fastapi import Cookie, Depends, FastAPI, File, Form, HTTPException, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from pwdlib import PasswordHash
 
 ROOT = Path(__file__).resolve().parent
 HOSTED = os.environ.get("MY_MUSIC_HOSTED") == "1"
@@ -29,6 +30,7 @@ if not HOSTED:
 AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
                ".m4a": "audio/mp4", ".flac": "audio/flac", ".webm": "audio/webm"}
 app = FastAPI(title="My Music")
+password_hash = PasswordHash.recommended()
 
 if HOSTED:
     from starlette.middleware.sessions import SessionMiddleware
@@ -59,6 +61,11 @@ with database() as db:
         );
         CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS visitor_emails (name TEXT NOT NULL, email TEXT NOT NULL, PRIMARY KEY(name, email));
+        CREATE TABLE IF NOT EXISTS password_accounts (
+            name TEXT PRIMARY KEY COLLATE NOCASE,
+            email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            password_hash TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS verified_sessions (token TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS session_emails (token TEXT PRIMARY KEY, email TEXT NOT NULL);
@@ -83,6 +90,7 @@ class Name(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     code: str = Field(default="", max_length=128)
     email: str = Field(default="", max_length=254)
+    password: str = Field(default="", max_length=128)
 
 
 def profile_key(name: str) -> str | None:
@@ -113,6 +121,29 @@ def current_user(request: Request, music_session: Annotated[str | None, Cookie()
 User = Annotated[str, Depends(current_user)]
 
 
+@app.post("/api/register")
+def register(payload: Name):
+    if HOSTED:
+        raise HTTPException(503, "Регистрация доступна локально")
+    name = payload.name.strip()
+    email = payload.email.strip().casefold()
+    if not name or not email or "@" not in email or len(payload.password) < 8:
+        raise HTTPException(400, "Укажи имя, почту и пароль от 8 символов")
+    if profile_key(name) is not None or email == "nikov1763@gmail.com":
+        raise HTTPException(409, "Имя или почта зарезервированы")
+    hashed = password_hash.hash(payload.password)
+    with database() as db:
+        if db.execute("SELECT 1 FROM accounts WHERE name = ? COLLATE NOCASE", (name,)).fetchone():
+            raise HTTPException(409, "Такое имя уже используется")
+        try:
+            db.execute("INSERT INTO password_accounts VALUES (?, ?, ?)", (name, email, hashed))
+            db.execute("INSERT INTO accounts VALUES (?)", (name,))
+            db.execute("INSERT OR IGNORE INTO visitor_emails VALUES (?, ?)", (name, email))
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, "Имя или почта уже зарегистрированы")
+    return {"ok": True}
+
+
 @app.post("/api/login")
 def login(payload: Name, request: Request, response: Response):
     name = payload.name.strip()
@@ -121,6 +152,12 @@ def login(payload: Name, request: Request, response: Response):
     owner_email = "nikov1763@gmail.com"
     if payload.email.strip().casefold() == owner_email and name.casefold() not in {"никита фил", "nikrofil", "nikoфил"}:
         raise HTTPException(403, "Для почты владельца используй имя NikroFil")
+    with database() as db:
+        registered = db.execute("SELECT name, email, password_hash FROM password_accounts WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
+    if registered:
+        if payload.email.strip().casefold() != registered["email"].casefold() or not password_hash.verify(payload.password, registered["password_hash"]):
+            raise HTTPException(403, "Неверное имя, почта или пароль")
+        name = registered["name"]
     key = profile_key(name)
     if key is not None:
         check_code(request, "profile", payload.code, key)
