@@ -1,5 +1,5 @@
 :root {
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  font-family: 'Manrope Variable', system-ui, sans-serif;
   color: #24233a;
   background: #f1eef9;
   font-synthesis: none;
@@ -237,3 +237,105 @@ body { padding-bottom: 116px; }
 .richLyrics .tiptap { min-height: 0; padding: 0; border: 0; background: transparent; }
 [data-theme='dark'] .tiptap { background: #191521; color: var(--ink); }
 [data-theme='dark'] .richLyrics .tiptap { background: transparent; }
+.animatedBackground { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+:root { background: transparent; }
+body { isolation: isolate; }
+.registerLayout { display: grid; grid-template-columns: 130px minmax(0, 1fr) 130px; align-items: center; gap: 18px; }
+.loginDialog:has(.registerLayout) { width: min(860px, calc(100% - 30px)); }
+.registerLayout form { min-width: 0; }
+.passwordOption { display: flex; align-items: center; gap: 8px; }
+.passwordOption input { width: 20px; height: 20px; }
+.mascot { position: relative; width: 108px; height: 186px; margin: auto; animation: mascotBob 1.5s ease-in-out infinite alternate; }
+.mascot-right { animation-delay: -.7s; }
+.mascotBody { position: absolute; inset: 5px 3px 20px; border: 5px solid #994df1; border-radius: 50%; background: #292334; }
+.mascot-left .mascotBody { border-color: #5d59e9; }
+.mascotEyes { position: absolute; top: 34px; left: 14px; right: 14px; display: flex; gap: 4px; }
+.mascotEyes i { position: relative; width: 31px; height: 34px; border: 4px solid white; border-radius: 50%; }
+.mascotEyes i::after { content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: white; top: 10px; left: 8px; }
+.mascotNose { position: absolute; top: 67px; left: 46px; width: 11px; height: 18px; border-left: 3px solid #b887fa; border-bottom: 3px solid #b887fa; border-radius: 50%; }
+.mascotSmile { position: absolute; left: 25px; right: 25px; top: 93px; height: 23px; border-bottom: 4px solid #b887fa; border-radius: 50%; }
+.mascotFoot { position: absolute; bottom: 8px; width: 28px; height: 12px; border-radius: 50%; background: #8f6fcb; animation: mascotWalk .55s ease-in-out infinite alternate; }
+.footLeft { left: 22px; } .footRight { right: 22px; animation-delay: -.55s; }
+@keyframes mascotBob { to { transform: translateY(-8px) rotate(3deg); } }
+@keyframes mascotWalk { to { transform: translateY(-6px) rotate(-12deg); } }
+@media (max-width: 730px) {
+ .registerLayout { grid-template-columns: 1fr 1fr; gap: 6px; }
+ .registerLayout form { grid-column: 1 / -1; grid-row: 2; }
+ .mascot { width: 49px; height: 70px; }
+ .mascotBody { inset: 0 0 10px; border-width: 3px; }
+ .mascotEyes { top: 12px; left: 7px; right: 7px; gap: 2px; }
+ .mascotEyes i { width: 15px; height: 16px; border-width: 2px; }
+ .mascotEyes i::after { width: 4px; height: 4px; top: 4px; left: 3px; }
+ .mascotNose { top: 28px; left: 20px; width: 6px; height: 8px; border-width: 2px; }
+ .mascotSmile { top: 38px; left: 11px; right: 11px; height: 9px; border-width: 2px; }
+ .mascotFoot { bottom: 3px; width: 12px; height: 5px; }
+ .footLeft { left: 9px; } .footRight { right: 9px; }
+}
+@media (prefers-reduced-motion: reduce) { .mascot, .mascotFoot { animation: none; } }
+
+dialog { font-size: 16px; line-height: 1.5; }
+dialog h2 { font-size: 22px; }
+dialog input, dialog textarea, dialog button, dialog label, dialog .emailCaught, dialog .editorHint { font-size: 16px; }
+dialog .noteBody { font-size: 17px; }
+
+.passwordField { display: flex; position: relative; align-items: center; }
+.passwordField input { padding-right: 100px; }
+.passwordVisibility { position: absolute; right: 5px; border: 0; padding: 6px 8px; border-radius: 6px; background: transparent; color: var(--accent); }
+.passwordVisibility:hover { background: #8c77bd24; }
+.mascot { width: 118px; height: 194px; }
+.mascotBody { inset: 5px 2px 22px; overflow: hidden; border: 2px solid #b59cff; border-radius: 49% 49% 45% 45%; background: radial-gradient(ellipse at 32% 18%, #e5d6ff 0%, #a487e8 20%, #6751aa 57%, #39295f 100%); box-shadow: inset -10px -12px 18px #24123b80, inset 7px 5px 13px #ffffff70, 0 10px 16px #1b12363b; }
+.mascot-right .mascotBody { border-color: #e1a7fa; background: radial-gradient(ellipse at 30% 18%, #f9ddf7 0%, #d994eb 20%, #9b53c5 57%, #59276f 100%); }
+.mascotFace { position: absolute; inset: 0; transition: transform .3s ease; }
+.mascotEyes { top: 43px; left: 14px; right: 14px; gap: 7px; }
+.mascotEyes i { width: 36px; height: 39px; border: 0; background: #fffafc; box-shadow: inset -3px -3px 5px #c8bdd5, 0 2px 3px #22172b55; }
+.mascotEyes i::after { width: 13px; height: 15px; background: #251e39; top: 13px; left: 16px; box-shadow: inset -2px -2px 2px #0008; animation: eyesLook 4s ease-in-out infinite; }
+.mascot-right .mascotEyes i::after { left: 7px; animation-delay: -2s; }
+.mascotNose { top: 79px; left: 48px; width: 13px; height: 16px; border-color: #64427c; }
+.mascotSmile { top: 99px; left: 32px; right: 32px; height: 22px; border-color: #573368; }
+.mascotCheek { position: absolute; top: 91px; width: 24px; height: 12px; border-radius: 50%; background: #f36e9b; filter: blur(4px); opacity: .25; transition: opacity .25s; }
+.cheekLeft { left: 9px; } .cheekRight { right: 9px; }
+.mascot.shy .mascotFace { transform: translateX(-22px) scaleX(.8); }
+.mascot-right.shy .mascotFace { transform: translateX(22px) scaleX(.8); }
+.mascot.shy .mascotCheek { opacity: .95; }
+.mascot.shy .mascotEyes i::after { animation: none; transform: translateX(-5px); }
+.mascot-right.shy .mascotEyes i::after { transform: translateX(5px); }
+.mascotArm { position: absolute; top: 100px; width: 20px; height: 48px; border-radius: 50%; background: linear-gradient(90deg,#7660b4,#bda6e5); }
+.armLeft { left: -5px; transform: rotate(22deg); } .armRight { right: -5px; transform: rotate(-22deg); }
+.mascotFoot { background: linear-gradient(#b5a3de,#654b9e); box-shadow: 0 3px 5px #21162b44; }
+.mascotShadow { position: absolute; bottom: 4px; left: 12px; right: 12px; height: 12px; border-radius: 50%; background: #160f2850; filter: blur(5px); }
+@keyframes eyesLook { 0%, 30%, 100% { transform: translateX(0); } 45%, 75% { transform: translateX(-5px); } }
+@media (max-width: 730px) {
+ .mascot { width: 52px; height: 76px; }
+ .mascotBody { inset: 0 0 10px; }
+ .mascotEyes { top: 12px; left: 7px; right: 7px; gap: 2px; }
+ .mascotEyes i { width: 15px; height: 16px; }
+ .mascotEyes i::after { width: 5px; height: 6px; top: 5px; left: 6px; }
+ .mascot-right .mascotEyes i::after { left: 3px; }
+ .mascotNose { top: 29px; left: 22px; width: 6px; height: 8px; }
+ .mascotSmile { top: 39px; left: 13px; right: 13px; height: 8px; }
+ .mascotCheek { top: 35px; width: 10px; height: 6px; }
+ .cheekLeft { left: 3px; } .cheekRight { right: 3px; }
+ .mascot.shy .mascotFace { transform: translateX(-7px) scaleX(.8); }
+ .mascot-right.shy .mascotFace { transform: translateX(7px) scaleX(.8); }
+ .mascotArm { top: 38px; width: 8px; height: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { .mascotEyes i::after { animation: none; } .mascotFace, .mascotCheek { transition: none; } }
+.top { border-bottom: 0; }
+.topInner { gap: 18px; }
+.brand { color: #fff; text-shadow: 0 1px 10px #21144b70; }
+.brand span { background: #392c72; color: #fff; }
+.topActions .quiet { background: #302555d9; border-color: #ffffff50; color: #fff; box-shadow: 0 3px 12px #21144320; }
+.topActions .quiet:hover { background: #483780; border-color: #ffffffa0; }
+.topActions .account span { color: #fff; text-shadow: 0 1px 8px #21144b90; }
+[data-theme='dark'] .topActions .quiet { background: #332a45ed; border-color: #b6a4d45e; color: #f8f4ff; }
+[data-theme='dark'] .topActions .quiet:hover { background: #483b60; }
+.bottomPlayer { left: 50%; right: auto; bottom: 16px; width: min(1140px, calc(100% - 32px)); transform: translateX(-50%); padding: 10px 16px; border: 1px solid #d8ccec; border-radius: 18px; background: #f5f1fbee; box-shadow: 0 8px 30px #26174838; backdrop-filter: blur(18px); }
+[data-theme='dark'] .bottomPlayer { border-color: #5b4c72; background: #292236ed; box-shadow: 0 8px 30px #08050c80; }
+[data-theme='dark'] .bottomIcon { background: #51426a; color: #f0e7ff; }
+@media (max-width: 730px) {
+ .topInner { gap: 10px; }
+ .topActions { gap: 5px; }
+ .topActions .quiet { padding-inline: 10px; }
+ .bottomPlayer { bottom: max(8px, env(safe-area-inset-bottom)); width: calc(100% - 20px); padding: 8px 12px; border-radius: 16px; }
+}
+.sessionMessage { position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%); background: var(--paper); color: var(--ink); border-radius: 12px; padding: 18px 24px; }

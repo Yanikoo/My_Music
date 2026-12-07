@@ -10,6 +10,7 @@ import type { JSONContent } from '@tiptap/react'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
+import '@fontsource-variable/manrope'
 import './styles.css'
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
@@ -121,6 +122,8 @@ function App() {
   const [access, setAccess] = useState(lockedAccess)
   const playerPanel = useRef<HTMLElement>(null)
   const [name, setName] = useState('')
+  const [sessionReady, setSessionReady] = useState(false)
+  const [sessionError, setSessionError] = useState(false)
   const [tracks, setTracks] = useState<Track[]>([])
   const [likes, setLikes] = useState<{ liked: boolean; count: number; people: { name: string; email: string }[] } | null>(null)
   const [likesOpen, setLikesOpen] = useState(false)
@@ -146,6 +149,9 @@ function App() {
   const [escapeCount, setEscapeCount] = useState(0)
   const [registering, setRegistering] = useState(false)
   const [passwordLogin, setPasswordLogin] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [showCode, setShowCode] = useState(false)
+  const [passwordFocused, setPasswordFocused] = useState(false)
   const [busy, setBusy] = useState(false)
   const folders: TrackFolder[] = tracks.length
     ? [{ title: 'Личные записи', tracks }, ...publicFolders]
@@ -220,19 +226,35 @@ function App() {
       .then(setAccess)
       .catch(() => { if (navigator.onLine && !controller.signal.aborted) setError('Не удалось проверить доступ') })
     void fetch('/api/me', options).then(async response => {
-      if (!response.ok) return
+      if (response.status === 401) {
+        if (!controller.signal.aborted) {
+          history.replaceState(null, '', '/login')
+          setModal('login')
+          setSessionReady(true)
+        }
+        return
+      }
+      if (!response.ok) throw new Error('session')
       const session: { name: string } = await response.json()
       const library = await request<Track[]>('/api/tracks', options)
+      if (controller.signal.aborted) return
       setName(session.name)
       setTracks(library)
       setSelected(library[0]?.id ?? defaultTrack.id)
-    }).catch(() => { if (navigator.onLine && !controller.signal.aborted) setError('Не удалось загрузить библиотеку') })
+      history.replaceState(null, '', '/')
+      setSessionReady(true)
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setSessionError(true)
+        setSessionReady(true)
+      }
+    })
     return () => controller.abort()
   }, [])
 
   function open(form: 'login' | 'upload' | 'access') {
     setError('')
-    if (form === 'login') { setRegistering(false); setEscapeCount(0); setWithoutEmail(false) }
+    if (form === 'login') { setRegistering(false); setEscapeCount(0); setWithoutEmail(false); setShowPassword(false); setShowCode(false); setPasswordFocused(false) }
     setModal(form)
   }
 
@@ -250,7 +272,7 @@ function App() {
         })
         await refreshAccess()
       } else if (modal === 'login') {
-        const credentials = { name: data.get('name'), code: data.get('code') ?? '', email: !registering && withoutEmail ? '' : data.get('email') ?? '', password: data.get('password') ?? '' }
+        const credentials = { name: data.get('name'), code: data.get('code') ?? '', email: !registering && !passwordLogin && withoutEmail ? '' : data.get('email') ?? '', password: data.get('password') ?? '' }
         if (registering) await request('/api/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(credentials) })
         const account = await request<{ name: string }>('/api/login', {
           method: 'POST',
@@ -260,6 +282,7 @@ function App() {
         const library = await request<Track[]>('/api/tracks')
         await refreshAccess()
         setName(account.name)
+        history.replaceState(null, '', '/')
         setTracks(library)
         setSelected(exclusive ? firstVersion.id : (library[0]?.id ?? defaultTrack.id))
       } else {
@@ -280,6 +303,8 @@ function App() {
       await request('/api/logout', { method: 'POST' })
       setAccess(lockedAccess)
       setName('')
+      history.replaceState(null, '', '/login')
+      setModal('login')
       setTracks([])
       setSelected(defaultTrack.id)
       setError('')
@@ -289,7 +314,7 @@ function App() {
   }
 
   return <>
-    <div className="top"><div className="topInner"><div className="brand"><span>♫</span> My Music</div>
+    {sessionReady && !!name && <><div className="top"><div className="topInner"><div className="brand"><span>♫</span> My Music</div>
       <div className="topActions"><button className="quiet themeButton" type="button" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')} aria-label={theme === 'light' ? 'Включить тёмную тему' : 'Включить светлую тему'}>{theme === 'light' ? '☾' : '☀'}</button><InstallApp />{name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
         : <div className="account">{(access.collection || access.premium) && <button className="quiet" onClick={logout}>Закрыть доступ</button>}
           <button className="quiet" onClick={() => open('login')}>Войти</button><button className="quiet" onClick={() => { open('login'); setRegistering(true) }}>Регистрация</button></div>}</div>
@@ -351,17 +376,20 @@ function App() {
         {name === 'Никита Фил' && !!likes?.count && <button type="button" className="quiet likePeople" onClick={() => setLikesOpen(true)}>Кто оценил</button>}
       </div>
     </div>
+    </>}
+    {!sessionReady && <p className="sessionMessage">Загрузка…</p>}
+    {sessionError && <div className="sessionMessage" role="alert">Не удалось подключиться к библиотеке. Проверь соединение и обнови страницу.</div>}
     {likesOpen && likes && <Modal title="Кто оценил" onClose={() => setLikesOpen(false)}><ul className="likesList">{likes.people.map((person, index) => <li key={index}>{person.name}{person.email && <> · {person.email}</>}</li>)}</ul></Modal>}
     {note && <Modal title={note} onClose={() => setNote('')}><p className="noteBody">{track.notes[note]}</p></Modal>}
-    {modal && <Modal wide={modal === 'login'} title={modal === 'access' ? (exclusive ? 'Код премиум-трека' : 'Код коллекции') : modal === 'login' ? (registering ? 'Регистрация' : 'Вход в библиотеку') : 'Новый трек'} onClose={() => { if (!busy) setModal(null) }}>
+    {modal && <Modal wide={modal === 'login'} title={modal === 'access' ? (exclusive ? 'Код премиум-трека' : 'Код коллекции') : modal === 'login' ? (registering ? 'Регистрация' : 'Вход в библиотеку') : 'Новый трек'} onClose={() => { if (!busy && (modal !== 'login' || name)) setModal(null) }}>
       <div className={modal === 'login' && registering ? 'registerLayout' : undefined}>
-      {modal === 'login' && registering && <Mascot side="left" />}
+      {modal === 'login' && registering && <Mascot side="left" shy={passwordFocused} />}
       <form onSubmit={submit}>
         {modal === 'access' ? <label>Код доступа<input name="code" type="password" inputMode="numeric" required maxLength={128} autoComplete="off" /></label>
           : modal === 'login' ? <><label>Имя<input name="name" required maxLength={60} autoComplete="username" value={loginName} onChange={event => setLoginName(event.target.value)} /></label>
-          {(registering || !withoutEmail) && <label>Почта<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>}
+          {(registering || passwordLogin || !withoutEmail) && <label>Почта<input name="email" type="email" required maxLength={254} autoComplete="email" /></label>}
           {!registering && <label className="passwordOption"><input type="checkbox" checked={passwordLogin} onChange={event => setPasswordLogin(event.target.checked)} /> Войти с паролем</label>}
-          {(registering || passwordLogin) && <label>Пароль<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={registering ? 'new-password' : 'current-password'} /></label>}
+          {(registering || passwordLogin) && <label>Пароль<span className="passwordField"><input aria-label="Пароль" name="password" type={showPassword ? 'text' : 'password'} required minLength={8} maxLength={128} autoComplete={registering ? 'new-password' : 'current-password'} onFocus={() => setPasswordFocused(true)} onBlur={() => setPasswordFocused(false)} /><button type="button" className="passwordVisibility" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? 'Скрыть пароль' : 'Показать пароль'}>{showPassword ? 'Скрыть' : 'Показать'}</button></span></label>}
           {!registering && !passwordLogin && <div className="emailChoice">
             <label className={'emailToggle move' + escapeCount} onMouseEnter={() => { if (!withoutEmail) setEscapeCount(count => Math.min(count + 1, 5)) }}>
               <input type="checkbox" checked={withoutEmail} onChange={event => setWithoutEmail(event.target.checked)} /> Зайти без почты
@@ -369,7 +397,7 @@ function App() {
             {withoutEmail && <span className="celebration" aria-hidden="true"><i>✦</i><i>✧</i><i>✦</i><i>✧</i><i>✦</i><i>✧</i></span>}
           </div>}
           {!registering && withoutEmail && <p className="emailCaught" role="status">О, раз ты меня поймал 🙂, можешь зайти без почты. Но если захочешь зарегистрироваться, её придётся ввести.</p>}
-          {["никита", "никита фил", "nikrofil", "nikoфил"].includes(loginName.trim().toLowerCase()) && <label>Личный код<input name="code" type="password" required maxLength={128} autoComplete="current-password" /></label>}</> : <>
+          {["никита", "никита фил", "nikrofil", "nikoфил"].includes(loginName.trim().toLowerCase()) && <label>Личный код<span className="passwordField"><input aria-label="Личный код" name="code" type={showCode ? 'text' : 'password'} required maxLength={128} autoComplete="current-password" onFocus={() => setPasswordFocused(true)} onBlur={() => setPasswordFocused(false)} /><button type="button" className="passwordVisibility" onClick={() => setShowCode(value => !value)} aria-label={showCode ? 'Скрыть личный код' : 'Показать личный код'}>{showCode ? 'Скрыть' : 'Показать'}</button></span></label>}</> : <>
           <label>Название<input name="title" required maxLength={180} /></label>
           <label>Исполнитель<input name="artist" maxLength={180} /></label>
           <label>Аудио до 80 МБ<input name="audio" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,.webm" required /></label>
@@ -377,9 +405,12 @@ function App() {
           <label>Аннотации<textarea name="notes" rows={3} maxLength={40000} placeholder="Фраза из песни | Пояснение" /></label>
         </>}
         {error && <p role="alert" className="error">{error}</p>}
+        {modal === 'login' && <button type="button" className="quiet authMode" onClick={() => { setRegistering(!registering); setWithoutEmail(false); setEscapeCount(0); setPasswordLogin(false); setError('') }}>
+          {registering ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Регистрация'}
+        </button>}
         <button className="primary" disabled={busy}>{busy ? 'Подожди…' : modal === 'access' ? 'Открыть' : modal === 'login' ? (registering ? 'Зарегистрироваться' : 'Войти') : 'Сохранить трек'}</button>
       </form>
-      {modal === 'login' && registering && <Mascot side="right" />}
+      {modal === 'login' && registering && <Mascot side="right" shy={passwordFocused} />}
       </div>
     </Modal>}
   </>

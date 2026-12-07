@@ -441,4 +441,8 @@ def stream(track_id: str, user: User):
 
 
 if not HOSTED and (ROOT / "dist").is_dir():
+    @app.get("/login", include_in_schema=False)
+    def login_page():
+        return FileResponse(ROOT / "dist" / "index.html")
+
     app.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="frontend")
