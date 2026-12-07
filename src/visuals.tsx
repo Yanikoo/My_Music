@@ -30,13 +30,8 @@ export function AnimatedBackground({ theme }: { theme: 'light' | 'dark' }) {
 }
 
 export function Mascot({ side, shy }: { side: 'left' | 'right'; shy: boolean }) {
-  return <div className={'mascot mascot-' + side + (shy ? ' shy' : '')} aria-hidden="true">
-    <span className="mascotShadow" />
-    <span className="mascotArm armLeft" /><span className="mascotArm armRight" />
-    <div className="mascotBody"><div className="mascotFace">
-      <span className="mascotEyes"><i /><i /></span><span className="mascotCheek cheekLeft" /><span className="mascotCheek cheekRight" />
-      <span className="mascotNose" /><span className="mascotSmile" />
-    </div></div>
-    <span className="mascotFoot footLeft" /><span className="mascotFoot footRight" />
+  return <div className={'mascotArt mascotArt-' + side + (shy ? ' shy' : '')} aria-hidden="true">
+    <div className="mascotTurn"><div className="mascotArtwork mascotFront" /><div className="mascotArtwork mascotBack" /></div>
+    <span className="mascotBlush blushLeft" /><span className="mascotBlush blushRight" />
   </div>
 }

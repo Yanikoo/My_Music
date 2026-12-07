@@ -11,6 +11,7 @@ export type Track = {
   album?: string
   durationLabel?: string
   credit?: string
+  collectionAudio?: boolean
   draft?: boolean
   strumming?: string
   notes: Record<string, string>
@@ -39,14 +40,10 @@ export const publicFolders: TrackFolder[] = [
   {
     title: 'Мелодии',
     tracks: [
-      audioTrack('penumbra', 'PENUMBRA', '3:27', 'REZAX'),
       audioTrack('kosmos-fyuche', 'КОСМОС ФЬЮЧЕ', '2:56'),
-      { id: 'my-v-ray', title: 'МЫ В РАЙ', artist: '', credit: 'Версия с голосами', lyrics: '', notes: {}, draft: true },
       audioTrack('vazhno-beat', 'Важно · Бит', '3:02', 'NиkroFil'),
       audioTrack('yaponskaya', 'Японская', '3:31'),
       audioTrack('akkordeon', 'аккордеон', '4:48'),
-      { id: 'struny-v-temnote', title: 'Струны в темноте', artist: '', credit: 'Авторские стихи и бит', lyrics: '', notes: {} },
-      audioTrack('anzorchik', 'я ебал твою телку, Анзорчик', '3:07'),
     ],
   },
 

@@ -68,6 +68,7 @@ with database() as db:
         );
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS verified_sessions (token TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS friend_sessions (token TEXT PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS session_emails (token TEXT PRIMARY KEY, email TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS track_likes (
             track_id TEXT NOT NULL, identity TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL,
@@ -155,23 +156,44 @@ def login(payload: Name, request: Request, response: Response):
     with database() as db:
         registered = db.execute("SELECT name, email, password_hash FROM password_accounts WHERE name = ? COLLATE NOCASE", (name,)).fetchone()
     if registered:
+        if not payload.password:
+            raise HTTPException(403, "Для этого аккаунта введи пароль")
         if payload.email.strip().casefold() != registered["email"].casefold() or not password_hash.verify(payload.password, registered["password_hash"]):
             raise HTTPException(403, "Неверное имя, почта или пароль")
         name = registered["name"]
     key = profile_key(name)
+    aliases = {"oblom": "облом", "sasha": "саша", "danil": "данил"}
+    friend_name = aliases.get(name.casefold(), name.casefold())
+    friend_file = ARCHIVE / "friend-codes.json"
+    friend_codes = json.loads(friend_file.read_text(encoding="utf8")) if friend_file.is_file() else {}
+    owner_verified = False
+    friend_verified = False
     if key is not None:
-        check_code(request, "profile", payload.code, key)
-        name = "Никита" if name.casefold() == "никита" else "Никита Фил"
+        if payload.code:
+            check_code(request, "profile", payload.code, key)
+            owner_verified = True
+            name = "Никита" if name.casefold() == "никита" else "Никита Фил"
+        else:
+            name = name + " (гость)"
+    elif payload.code:
+        friend_key = friend_codes.get(friend_name)
+        if not friend_key:
+            raise HTTPException(403, "Личный код не подходит этому имени")
+        check_code(request, "profile", payload.code, friend_key)
+        friend_verified = True
     if HOSTED:
         request.session["name"] = name
+        request.session["friend"] = friend_verified
         return {"name": name}
     token = uuid4().hex
     with database() as db:
         db.execute("INSERT OR IGNORE INTO accounts VALUES (?)", (name,))
         if payload.email.strip():
             db.execute("INSERT OR IGNORE INTO visitor_emails VALUES (?, ?)", (name, payload.email.strip()))
-        if key is not None:
+        if owner_verified:
             db.execute("INSERT INTO verified_sessions VALUES (?)", (token,))
+        if friend_verified:
+            db.execute("INSERT INTO friend_sessions VALUES (?)", (token,))
         db.execute("INSERT INTO sessions VALUES (?, ?)", (token, name))
         db.execute("INSERT INTO session_emails VALUES (?, ?)", (token, payload.email.strip()))
     response.set_cookie("music_session", token, httponly=True, samesite="strict")
@@ -188,6 +210,7 @@ def logout(request: Request, response: Response, music_session: Annotated[str | 
             cookie = f"audio_{scope}"
             db.execute("DELETE FROM audio_grants WHERE token = ?", (request.cookies.get(cookie),))
             response.delete_cookie(cookie)
+        db.execute("DELETE FROM friend_sessions WHERE token = ?", (music_session,))
         db.execute("DELETE FROM verified_sessions WHERE token = ?", (music_session,))
         db.execute("DELETE FROM session_emails WHERE token = ?", (music_session,))
         db.execute("DELETE FROM sessions WHERE token = ?", (music_session,))
@@ -246,14 +269,34 @@ def author_notes(user: User, response: Response):
     return json.loads(path.read_text(encoding="utf8")) if path.is_file() else {}
 
 
+def is_friend(request: Request) -> bool:
+    if HOSTED:
+        return request.session.get("friend") is True
+    with database() as db:
+        return db.execute("SELECT 1 FROM friend_sessions WHERE token = ?", (request.cookies.get("music_session"),)).fetchone() is not None
+
+
 @app.get("/api/tracks")
-def tracks(user: User):
+def tracks(user: User, request: Request):
     with database() as db:
         rows = db.execute(
             "SELECT id, title, artist, lyrics, notes FROM tracks WHERE owner = ? ORDER BY rowid DESC",
             ("Никита" if user == "Никита Фил" else user,),
         ).fetchall()
-    return [dict(row) | {"notes": json.loads(row["notes"])} for row in rows]
+    result = [dict(row) | {"notes": json.loads(row["notes"])} for row in rows]
+    if user == "Никита Фил":
+        result.extend([
+            {"id": "penumbra", "title": "PENUMBRA", "artist": "REZAX", "lyrics": "", "notes": {}, "audioOnly": True, "collectionAudio": True},
+            {"id": "my-v-ray", "title": "МЫ В РАЙ", "artist": "", "credit": "Версия с голосами", "lyrics": "", "notes": {}, "draft": True, "collectionAudio": True},
+            {"id": "struny-v-temnote", "title": "Струны в темноте", "artist": "", "credit": "Авторские стихи и бит", "lyrics": "", "notes": {}, "collectionAudio": True},
+            {"id": "anzorchik", "title": "я ебал твою телку, Анзорчик", "artist": "", "lyrics": "", "notes": {}, "audioOnly": True, "collectionAudio": True},
+        ])
+    if is_friend(request):
+        with database() as db:
+            shared = db.execute("SELECT id, title, artist, lyrics, notes FROM tracks WHERE owner = ? AND title = ?", ("Никита", "ТУК ТУК")).fetchone()
+        if shared:
+            result.append(dict(shared) | {"notes": json.loads(shared["notes"])})
+    return result
 
 
 @app.post("/api/tracks", status_code=201)
@@ -322,7 +365,9 @@ def has_access(request: Request, scope: AccessScope) -> bool:
     except HTTPException:
         pass
     if HOSTED:
-        return request.session.get(scope) is True
+        return (scope == "premium" and is_friend(request)) or request.session.get(scope) is True
+    if scope == "premium" and is_friend(request):
+        return True
     token = request.cookies.get(f"audio_{scope}")
     with database() as db:
         grant = db.execute(
@@ -346,7 +391,12 @@ def access_state(request: Request, response: Response):
     if has_access(request, "premium"):
         lyrics["first-version"] = final_text
     videos = {"my-v-ray": "https://www.youtube.com/watch?v=7magaP-F-1E"} if collection else {}
-    return {"premium": has_access(request, "premium"), "collection": collection, "lyrics": lyrics, "videos": videos, "charts": charts}
+    friend = is_friend(request)
+    if friend and not collection:
+        lyrics_file = ARCHIVE / "collection-lyrics.json"
+        saved = json.loads(lyrics_file.read_text(encoding="utf8")) if lyrics_file.is_file() else {}
+        lyrics.update({key: final_text for key in ("pod-kolpakom-2", "pod-kolpakom-jazz") if key in saved})
+    return {"premium": has_access(request, "premium"), "collection": collection, "friend": friend, "lyrics": lyrics, "videos": videos, "charts": charts}
 
 
 def check_code(request: Request, scope: str, code: str, key: str):
@@ -391,14 +441,15 @@ def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, resp
 
 @app.get("/api/collection/{track_id}/audio")
 def collection_audio(track_id: str, request: Request):
-    if track_id in {"anzorchik", "penumbra"}:
+    if track_id in {"anzorchik", "penumbra", "struny-v-temnote", "my-v-ray"}:
         try:
             owner = current_user(request, request.cookies.get("music_session")) == "Никита Фил"
         except HTTPException:
             owner = False
         if not owner:
             raise HTTPException(403, "Запись недоступна")
-    if not has_access(request, "collection"):
+    friend_dome = track_id in {"pod-kolpakom-jazz", "pod-kolpakom-2"} and is_friend(request)
+    if not friend_dome and not has_access(request, "collection"):
         raise HTTPException(403, "Введи код коллекции")
     filename = COLLECTION_FILES.get(track_id)
     if filename is None:
@@ -428,11 +479,13 @@ def first_audio(request: Request):
 
 
 @app.get("/api/tracks/{track_id}/audio")
-def stream(track_id: str, user: User):
+def stream(track_id: str, user: User, request: Request):
     with database() as db:
         track = db.execute(
             "SELECT extension FROM tracks WHERE id = ? AND owner = ?", (track_id, "Никита" if user == "Никита Фил" else user)
         ).fetchone()
+        if track is None and is_friend(request):
+            track = db.execute("SELECT extension FROM tracks WHERE id = ? AND owner = ? AND title = ?", (track_id, "Никита", "ТУК ТУК")).fetchone()
     if track is None:
         raise HTTPException(404, "Трек не найден")
     extension = track["extension"]

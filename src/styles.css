@@ -339,3 +339,94 @@ dialog .noteBody { font-size: 17px; }
  .bottomPlayer { bottom: max(8px, env(safe-area-inset-bottom)); width: calc(100% - 20px); padding: 8px 12px; border-radius: 16px; }
 }
 .sessionMessage { position: fixed; top: 45%; left: 50%; transform: translate(-50%, -50%); background: var(--paper); color: var(--ink); border-radius: 12px; padding: 18px 24px; }
+.libraryPreview { filter: blur(1.5px); pointer-events: none; user-select: none; }
+.songControls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.loginDialog { color: #fff; border: 1px solid #c0a0ff; border-radius: 26px; background: linear-gradient(145deg, #68559fe8, #382d6af4 58%, #6449a5eb); box-shadow: 0 0 0 1px #ded1ff55 inset, 0 0 40px #a064ef80, 0 22px 70px #160d3f80; backdrop-filter: blur(22px); }
+.loginDialog::backdrop { background: #23115c99; backdrop-filter: blur(2px); }
+.loginDialog .dialogBody { position: relative; overflow: hidden; padding: 30px 45px 36px; }
+.authHeading { text-align: center; position: relative; }
+.authNote { display: grid; place-items: center; width: 65px; height: 65px; margin: 0 auto 18px; border-radius: 17px; background: #30206c; box-shadow: 0 0 0 1px #caafff, 0 0 24px #b75cff; color: #fff; font-size: 32px; }
+.authHeading h2 { font-size: 29px; line-height: 1.2; }
+.authHeading p { margin: 8px 0 0; color: #e0d3f6; }
+.authHeading .close { position: absolute; right: 0; top: 0; width: 42px; height: 42px; border: 1px solid #cbb5fa80; border-radius: 11px; color: #fff; }
+.loginDialog form { position: relative; z-index: 1; margin-top: 24px; }
+.loginDialog input:not([type='checkbox']) { background: #c6b4f533; color: #fff; border-color: #d8c8ff88; padding: 12px 14px; }
+.loginDialog input::placeholder { color: #e4dafaab; }
+.loginDialog .passwordVisibility { color: #fff; }
+.loginDialog .primary { min-height: 53px; background: linear-gradient(100deg,#6330c9,#372174 60%,#8843df); border: 1px solid #f5d7ff; box-shadow: 0 0 8px #e89aff, inset 0 0 13px #a05efa99, 0 0 24px #b356f788; color: #fff; }
+.loginDialog .authMode { color: #f5ecff; border-color: #d5bffc88; }
+.loginDialog .emailCaught { color: #ece0fc; font-size: 18px; }
+.loginDialog .emailToggle { background: #ae86e76b; color: white; }
+.loginDialog .emailChoice::before { content: ''; position: absolute; width: 55%; height: 80px; right: -12%; top: 45px; border-top: 2px solid #d8a5ff; border-radius: 50%; transform: rotate(-18deg); box-shadow: 0 -8px 25px #b45fff88; pointer-events: none; }
+@media (max-width: 730px) {
+ .loginDialog .dialogBody { padding: 24px 20px 28px; }
+ .authHeading h2 { font-size: 24px; }
+ .authNote { width: 52px; height: 52px; font-size: 26px; }
+ .songControls { gap: 5px; }
+ .chordSwitch { font-size: 14px; }
+}
+.headerRight { display: flex; align-items: center; justify-content: flex-end; gap: 20px; min-width: 0; }
+.profileGroup { display: flex; align-items: center; gap: 10px; min-width: 0; padding-left: 20px; border-left: 1px solid #eee4ff66; }
+.profileInfo { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: min(250px, 25vw); padding: 4px 0; color: #fff; }
+.profileAvatar { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border: 1px solid #ecdeff; border-radius: 50%; background: linear-gradient(145deg,#c9adff,#9163df); box-shadow: 0 0 15px #b788fa80; color: #27194f; font-size: 16px; font-weight: 800; }
+.profileName { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; font-size: 15px; font-weight: 750; text-shadow: 0 1px 7px #21144b99; }
+.logoutButton { min-height: 44px; padding: 8px 13px; border: 1px solid #ffffff80; border-radius: 10px; background: #302555d9; color: #fff; }
+.logoutButton:hover { background: #483780; }
+@media (max-width: 730px) {
+ .headerRight { flex-wrap: wrap; gap: 8px 12px; margin-left: auto; }
+ .profileGroup { padding-left: 12px; }
+ .profileInfo { max-width: min(160px, 30vw); }
+ .profileAvatar { width: 34px; height: 34px; }
+}
+@media (max-width: 390px) {
+ .headerRight { justify-content: flex-end; }
+ .profileGroup { border-left: 0; padding-left: 0; }
+ .profileInfo { max-width: 38vw; }
+}
+
+.mascotArt { position: relative; width: 155px; height: 180px; margin: auto; pointer-events: none; animation: artFloat 2.8s ease-in-out infinite alternate; }
+.mascotArt-right { animation-delay: -1.4s; }
+.mascotArtwork { position: absolute; inset: 0; background-image: url('/mascots.png'); background-repeat: no-repeat; background-size: 200% auto; background-position: left center; transform-origin: center bottom; transition: transform .35s ease, filter .35s ease; filter: drop-shadow(0 9px 8px #21113f66); }
+.mascotArt-right .mascotArtwork { background-position: right center; }
+.mascotArt-left.shy .mascotArtwork { transform: rotate(-9deg) scaleX(.84); }
+.mascotArt-right.shy .mascotArtwork { transform: rotate(9deg) scaleX(.84); }
+.mascotBlush { position: absolute; top: 51%; width: 17px; height: 9px; border-radius: 50%; background: #ff76ad; filter: blur(4px); opacity: 0; transition: opacity .3s; }
+.blushLeft { left: 26%; } .blushRight { right: 26%; }
+.mascotArt.shy .mascotBlush { opacity: .85; }
+@keyframes artFloat { from { transform: translateY(1px) rotate(-2deg); } to { transform: translateY(-7px) rotate(2deg); } }
+.passwordField input { padding-right: 54px; }
+.passwordVisibility { display: grid; place-items: center; width: 44px; height: 38px; }
+.eyeIcon { position: relative; display: block; width: 21px; height: 14px; border: 2px solid currentColor; border-radius: 70% 15%; transform: rotate(45deg); }
+.eyeIcon i { position: absolute; width: 6px; height: 6px; border: 2px solid currentColor; border-radius: 50%; top: 2px; left: 5px; }
+.eyeIcon.eyeVisible::after { content: ''; position: absolute; width: 25px; height: 2px; top: 5px; left: -4px; background: currentColor; transform: rotate(90deg); }
+@media (max-width: 730px) { .mascotArt { width: 78px; height: 78px; } }
+@media (prefers-reduced-motion: reduce) { .mascotArt { animation: none; } .mascotArtwork, .mascotBlush { transition: none; } }
+.mascotArtwork { background-size: 250% auto; }
+@media (min-width: 731px) {
+  .registerLayout { grid-template-columns: 160px minmax(0, 1fr) 160px; gap: 12px; }
+  .mascotArt { width: 165px; height: 200px; }
+  .mascotArtwork { background-size: 285% auto; }
+}
+@media (max-width: 730px) {
+  .mascotArt { width: 96px; height: 96px; }
+}
+
+.mascotArt { perspective: 700px; }
+.mascotTurn { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform .55s ease-in-out; }
+.mascotArt-left.shy .mascotTurn { transform: rotateY(-180deg); }
+.mascotArt-right.shy .mascotTurn { transform: rotateY(180deg); }
+.mascotArtwork { backface-visibility: hidden; transition: filter .3s; }
+.mascotBack { background-image: url('/mascots-back.png'); transform: rotateY(180deg); }
+.mascotArt-left.shy .mascotArtwork, .mascotArt-right.shy .mascotArtwork { transform: none; }
+.mascotArt-left.shy .mascotBack, .mascotArt-right.shy .mascotBack { transform: rotateY(180deg); }
+.mascotArt.shy .mascotBlush { opacity: 0; }
+@media (min-width: 731px) {
+ .loginDialog:has(.registerLayout) { width: min(960px, calc(100% - 30px)); }
+ .registerLayout { grid-template-columns: 195px minmax(0, 1fr) 160px; gap: 20px; }
+ .mascotArt-left { width: 200px; height: 230px; }
+ .mascotArt-right { width: 154px; height: 184px; }
+ .mascotArtwork { background-size: 270% auto; }
+}
+@media (prefers-reduced-motion: reduce) { .mascotTurn { transition: none; } }
+.likeToast { position: fixed; z-index: 20; bottom: 112px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 12px 18px; border: 1px solid #bda5ec; border-radius: 12px; background: #332649; color: #fff; box-shadow: 0 8px 25px #1b123e66; text-align: center; }
+@media (max-width: 730px) { .likeToast { bottom: 140px; } }
