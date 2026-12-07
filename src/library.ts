@@ -23,7 +23,7 @@ export type TrackFolder = {
 
 export const firstVersion: Track = {
   id: 'first-version',
-  title: 'Под колпаком · Первая версия',
+  title: 'Под колпаком',
   artist: 'NikroFil',
   lyrics: '',
   notes: {},
@@ -37,15 +37,11 @@ export const publicFolders: TrackFolder[] = [
   { title: 'Альбом «' + albumTitle + '»', tracks: albumTracks },
   { title: 'Версии «Под колпаком»', tracks: [firstVersion, underTheDomeJazz, underTheDomeWav] },
   {
-    title: 'Электронная музыка',
+    title: 'Мелодии',
     tracks: [
       audioTrack('penumbra', 'PENUMBRA', '3:27', 'REZAX'),
       audioTrack('kosmos-fyuche', 'КОСМОС ФЬЮЧЕ', '2:56'),
-    ],
-  },
-  {
-    title: 'Мелодии',
-    tracks: [
+      { id: 'my-v-ray', title: 'МЫ В РАЙ', artist: '', credit: 'Версия с голосами', lyrics: '', notes: {}, draft: true },
       audioTrack('vazhno-beat', 'Важно · Бит', '3:02', 'NиkroFil'),
       audioTrack('yaponskaya', 'Японская', '3:31'),
       audioTrack('akkordeon', 'аккордеон', '4:48'),
@@ -53,10 +49,7 @@ export const publicFolders: TrackFolder[] = [
       audioTrack('anzorchik', 'я ебал твою телку, Анзорчик', '3:07'),
     ],
   },
-  {
-    title: 'Треки',
-    tracks: [{ id: 'my-v-ray', title: 'МЫ В РАЙ', artist: '', credit: 'Версия с голосами', lyrics: '', notes: {}, draft: true }],
-  },
+
 ]
 
 export const publicTracks = publicFolders.flatMap(folder => folder.tracks)

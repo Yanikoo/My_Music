@@ -119,7 +119,6 @@ article.exclusive { border: 3px double #d5ac5d; }
 .folderTracks { display: grid; gap: 3px; padding-bottom: 10px; }
 .folderTracks .track { width: 100%; }
 .track:disabled { cursor: default; background: transparent; }
-.featured { margin-bottom: 12px; }
 .videoLink { padding: 14px 32px 0; }
 .videoLink a { color: var(--accent); }
 @media (max-width: 730px) {
@@ -162,3 +161,79 @@ aside > h2 { margin-bottom: 14px; }
   .quiet { min-height: 44px; }
   .song > header { flex-wrap: wrap; }
 }
+
+.editLyrics { margin-top: 20px; }
+
+.emailChoice { height: 166px; overflow: hidden; position: relative; }
+.emailToggle { position: absolute; top: 50px; left: 0; z-index: 1; display: flex; width: max-content; max-width: 100%; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: #eee8fa; transition: transform .2s ease-in-out; cursor: pointer; }
+.emailToggle input { width: 23px; height: 23px; accent-color: var(--accent); }
+.emailToggle.move1 { transform: translate(min(65px, 12vw), -40px); }
+.emailToggle.move2 { transform: translate(min(230px, 35vw), -40px); }
+.emailToggle.move3 { transform: translate(min(280px, 40vw), 40px); }
+.emailToggle.move4 { transform: translate(min(120px, 18vw), 65px); }
+.emailToggle.move5 { transform: translate(0, 0); }
+.celebration { position: absolute; inset: 0; pointer-events: none; }
+.celebration i { position: absolute; top: 55px; left: min(120px, 25vw); font-size: 20px; font-style: normal; color: #ae69dc; animation: confetti .8s ease-out forwards; }
+.celebration i:nth-child(2n) { color: #dc9871; }
+.celebration i:nth-child(1) { --dx: -90px; --dy: -38px; }
+.celebration i:nth-child(2) { --dx: -50px; --dy: -65px; }
+.celebration i:nth-child(3) { --dx: 45px; --dy: -60px; }
+.celebration i:nth-child(4) { --dx: 110px; --dy: -28px; }
+.celebration i:nth-child(5) { --dx: 100px; --dy: 48px; }
+.celebration i:nth-child(6) { --dx: -60px; --dy: 55px; }
+@keyframes confetti { from { opacity: 1; transform: translate(0, 0) scale(.5); } to { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.3) rotate(80deg); } }
+@media (prefers-reduced-motion: reduce) { .emailToggle { transition: none; transform: none !important; } .celebration i { animation-duration: .01s; } }
+
+[data-theme='dark'] .primary { background: #7257bf; color: #fff; }
+[data-theme='dark'] .brand span { background: #7257bf; }
+[data-theme='dark'] .hero { background: #3c3254; }
+[data-theme='dark'] .exclusive .hero { background: linear-gradient(125deg,#342d22,#19191b 75%); }
+[data-theme='dark'] .track:hover, [data-theme='dark'] .track[aria-current=true] { background: #413655; }
+[data-theme='dark'] .track.goldTrack { background: #24201a; color: #fff2d3; }
+[data-theme='dark'] .trackIcon, [data-theme='dark'] .chordSwitch, [data-theme='dark'] .emailToggle { background: #483a63; color: #ede3ff; }
+[data-theme='dark'] .chordSwitch span, [data-theme='dark'] .folderIcon { background: #5a487b; }
+[data-theme='dark'] .chordSwitch[aria-pressed=true] { background: #7257bf; color: white; }
+[data-theme='dark'] .chordList b, [data-theme='dark'] .chordTimes button { background: #483a63; color: #f1ecff; }
+[data-theme='dark'] input, [data-theme='dark'] textarea, [data-theme='dark'] .tiptap { background: #191521; color: var(--ink); }
+[data-theme='dark'] .richLyrics .tiptap { background: transparent; }
+[data-theme='dark'] .authorNote { background: #3a3229; }
+[data-theme='dark'] .annotation { background: #57436e; color: #fff; }
+[data-theme='dark'] .error { color: #ff9cbb; }
+.themeButton { min-width: 44px; min-height: 44px; font-size: 20px; line-height: 1; }
+
+body { padding-bottom: 116px; }
+.bottomPlayer { position: fixed; z-index: 10; bottom: 0; left: 0; right: 0; display: grid; grid-template-columns: minmax(150px, 230px) minmax(0, 1fr) minmax(75px, auto); align-items: center; gap: 18px; padding: 12px max(20px, calc((100vw - 1180px) / 2)); background: var(--paper); border-top: 1px solid var(--line); box-shadow: 0 -8px 30px #24193612; }
+.bottomTrack { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.bottomTrack > span:last-child { min-width: 0; }
+.bottomTrack strong, .bottomTrack small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottomIcon { display: grid; place-items: center; flex: none; width: 45px; height: 45px; border-radius: 10px; background: #ded4f3; color: #5542a0; font-size: 21px; }
+.bottomAudio { min-width: 0; color: var(--muted); }
+.bottomAudio audio { width: 100%; margin: 0; }
+.bottomLikes { display: flex; align-items: center; gap: 7px; }
+.likeButton { border: 0; background: transparent; color: #a59ab8; font-size: 30px; line-height: 1; padding: 8px; }
+.likeButton[aria-pressed='true'] { color: #d94779; }
+.likePeople { font-size: 13px; white-space: nowrap; }
+.likesList { padding-left: 22px; line-height: 1.8; }
+@media (max-width: 730px) {
+ body { padding-bottom: 150px; }
+ .bottomPlayer { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding: 8px 14px calc(8px + env(safe-area-inset-bottom)); }
+ .bottomTrack { grid-column: 1; grid-row: 1; }
+ .bottomIcon { width: 34px; height: 34px; }
+ .bottomAudio { grid-column: 1 / -1; grid-row: 2; }
+ .bottomLikes { grid-column: 2; grid-row: 1; }
+ .bottomAudio audio { height: 40px; }
+}
+
+.loginDialog { width: min(700px, calc(100% - 30px)); }
+@media (max-width: 730px) { .loginDialog { width: min(520px, calc(100% - 24px)); } .emailChoice { height: 150px; } .emailToggle.move1 { transform: translate(20px, -36px); } .emailToggle.move2 { transform: translate(45px, -36px); } .emailToggle.move3 { transform: translate(45px, 35px); } .emailToggle.move4 { transform: translate(20px, 45px); } }
+
+.emailCaught { color: var(--muted); font-size: 14px; line-height: 1.45; }
+:root[data-theme='dark'] { color-scheme: dark; color: #f1ecff; background: #171321; --ink: #f1ecff; --muted: #c2b9d7; --paper: #242031; --accent: #c9b7ff; --line: #49405c; }
+.editorToolbar { display: flex; gap: 8px; }
+.editorHint { color: var(--muted); font-size: 14px; }
+.tiptap { min-height: 220px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: white; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tiptap p { min-height: 1.5em; }
+.tiptap:focus-visible { outline: 3px solid #8b6fe3; outline-offset: 2px; }
+.richLyrics .tiptap { min-height: 0; padding: 0; border: 0; background: transparent; }
+[data-theme='dark'] .tiptap { background: #191521; color: var(--ink); }
+[data-theme='dark'] .richLyrics .tiptap { background: transparent; }

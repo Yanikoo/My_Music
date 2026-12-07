@@ -58,8 +58,14 @@ with database() as db:
             client TEXT, scope TEXT, failures INTEGER, started INTEGER, PRIMARY KEY (client, scope)
         );
         CREATE TABLE IF NOT EXISTS accounts (name TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS visitor_emails (name TEXT NOT NULL, email TEXT NOT NULL, PRIMARY KEY(name, email));
         CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, name TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS verified_sessions (token TEXT PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS session_emails (token TEXT PRIMARY KEY, email TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS track_likes (
+            track_id TEXT NOT NULL, identity TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL,
+            PRIMARY KEY(track_id, identity)
+        );
         CREATE TABLE IF NOT EXISTS tracks (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
             artist TEXT NOT NULL, lyrics TEXT NOT NULL, notes TEXT NOT NULL,
@@ -76,10 +82,11 @@ with database() as db:
 class Name(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     code: str = Field(default="", max_length=128)
+    email: str = Field(default="", max_length=254)
 
 
 def profile_key(name: str) -> str | None:
-    if name.casefold() in {"никита", "никита фил"}:
+    if name.casefold() in {"никита", "никита фил", "nikrofil", "nikoфил"}:
         if HOSTED:
             return os.environ.get("MY_MUSIC_PROFILE_CODE", "")
         return PROFILE_KEY.read_text(encoding="utf8").strip() if PROFILE_KEY.is_file() else ""
@@ -111,19 +118,25 @@ def login(payload: Name, request: Request, response: Response):
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Введи имя")
+    owner_email = "nikov1763@gmail.com"
+    if payload.email.strip().casefold() == owner_email and name.casefold() not in {"никита фил", "nikrofil", "nikoфил"}:
+        raise HTTPException(403, "Для почты владельца используй имя NikroFil")
     key = profile_key(name)
     if key is not None:
         check_code(request, "profile", payload.code, key)
-        name = "Никита Фил" if name.casefold() == "никита фил" else "Никита"
+        name = "Никита" if name.casefold() == "никита" else "Никита Фил"
     if HOSTED:
         request.session["name"] = name
         return {"name": name}
     token = uuid4().hex
     with database() as db:
         db.execute("INSERT OR IGNORE INTO accounts VALUES (?)", (name,))
+        if payload.email.strip():
+            db.execute("INSERT OR IGNORE INTO visitor_emails VALUES (?, ?)", (name, payload.email.strip()))
         if key is not None:
             db.execute("INSERT INTO verified_sessions VALUES (?)", (token,))
         db.execute("INSERT INTO sessions VALUES (?, ?)", (token, name))
+        db.execute("INSERT INTO session_emails VALUES (?, ?)", (token, payload.email.strip()))
     response.set_cookie("music_session", token, httponly=True, samesite="strict")
     return {"name": name}
 
@@ -139,6 +152,7 @@ def logout(request: Request, response: Response, music_session: Annotated[str | 
             db.execute("DELETE FROM audio_grants WHERE token = ?", (request.cookies.get(cookie),))
             response.delete_cookie(cookie)
         db.execute("DELETE FROM verified_sessions WHERE token = ?", (music_session,))
+        db.execute("DELETE FROM session_emails WHERE token = ?", (music_session,))
         db.execute("DELETE FROM sessions WHERE token = ?", (music_session,))
     response.delete_cookie("music_session")
     return {"ok": True}
@@ -147,6 +161,43 @@ def logout(request: Request, response: Response, music_session: Annotated[str | 
 @app.get("/api/me")
 def me(user: User):
     return {"name": user}
+
+
+@app.get("/api/likes/{track_id}")
+def get_likes(track_id: str, request: Request, user: User):
+    if HOSTED:
+        raise HTTPException(503, "Лайки пока доступны в локальной библиотеке")
+    with database() as db:
+        session = db.execute("SELECT email FROM session_emails WHERE token = ?", (request.cookies.get("music_session"),)).fetchone()
+        email = session["email"] if session else ""
+        identity = f"email:{email.casefold()}" if email else f"name:{user.casefold()}"
+        liked = db.execute("SELECT 1 FROM track_likes WHERE track_id = ? AND identity = ?", (track_id, identity)).fetchone()
+        count = db.execute("SELECT COUNT(*) FROM track_likes WHERE track_id = ?", (track_id,)).fetchone()[0]
+        people = []
+        if user == "Никита Фил":
+            people = [dict(row) for row in db.execute("SELECT name, email FROM track_likes WHERE track_id = ? ORDER BY rowid", (track_id,))]
+    return {"liked": bool(liked), "count": count, "people": people}
+
+
+class LikeChange(BaseModel):
+    liked: bool
+
+
+@app.put("/api/likes/{track_id}")
+def set_like(track_id: str, payload: LikeChange, request: Request, user: User):
+    if HOSTED:
+        raise HTTPException(503, "Лайки пока доступны в локальной библиотеке")
+    if len(track_id) > 100 or not track_id.replace("-", "").isalnum():
+        raise HTTPException(400, "Некорректный трек")
+    with database() as db:
+        session = db.execute("SELECT email FROM session_emails WHERE token = ?", (request.cookies.get("music_session"),)).fetchone()
+        email = session["email"] if session else ""
+        identity = f"email:{email.casefold()}" if email else f"name:{user.casefold()}"
+        if payload.liked:
+            db.execute("INSERT INTO track_likes VALUES (?, ?, ?, ?) ON CONFLICT(track_id, identity) DO UPDATE SET name=excluded.name, email=excluded.email", (track_id, identity, user, email))
+        else:
+            db.execute("DELETE FROM track_likes WHERE track_id = ? AND identity = ?", (track_id, identity))
+    return get_likes(track_id, request, user)
 
 
 @app.get("/api/author-notes")
@@ -228,6 +279,11 @@ class AccessCode(BaseModel):
 
 
 def has_access(request: Request, scope: AccessScope) -> bool:
+    try:
+        if current_user(request, request.cookies.get("music_session")) == "Никита Фил":
+            return True
+    except HTTPException:
+        pass
     if HOSTED:
         return request.session.get(scope) is True
     token = request.cookies.get(f"audio_{scope}")
@@ -298,6 +354,13 @@ def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, resp
 
 @app.get("/api/collection/{track_id}/audio")
 def collection_audio(track_id: str, request: Request):
+    if track_id in {"anzorchik", "penumbra"}:
+        try:
+            owner = current_user(request, request.cookies.get("music_session")) == "Никита Фил"
+        except HTTPException:
+            owner = False
+        if not owner:
+            raise HTTPException(403, "Запись недоступна")
     if not has_access(request, "collection"):
         raise HTTPException(403, "Введи код коллекции")
     filename = COLLECTION_FILES.get(track_id)
