@@ -1,7 +1,9 @@
 import { recordings } from './recordings'
 import { defaultTrack, firstVersion, publicFolders, publicTracks } from './library'
 import type { Track, TrackFolder } from './library'
-import { underTheDomeJazz } from './underTheDome'
+import { useArrangement, ChordTools } from './chords'
+import type { ChordChart } from './chords'
+import { InstallApp, OfflineTrack } from './pwa'
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -35,7 +37,7 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
     ? new RegExp('(' + phrases.map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'g')
     : null
 
-  return <div className="lyrics">{chords && track.strumming && <p className="progression">{track.strumming}</p>}{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
+  return <div className="lyrics">{track.lyrics ? track.lyrics.split(/\r?\n/).map((line, index) =>
     <div className={chords && line.includes('[') ? 'lyricLine chordLine' : 'lyricLine'} key={index}>
       {line.split(/(\[(?!\?\])[^\[\]\n]+\])/g).map((part, partIndex) => partIndex % 2
         ? chords && <span className="chord" key={partIndex}>{part.slice(1, -1)}</span>
@@ -46,11 +48,25 @@ function Lyrics({ track, chords, onNote }: { track: Track; chords: boolean; onNo
     </div>) : <p className="muted">К этому треку пока нет текста.</p>}</div>
 }
 
+function SongSheet({ track, chart, seek, onNote }: { track: Track; chart?: ChordChart; seek: (time: number) => void; onNote: (phrase: string) => void }) {
+  const [show, setShow] = useState(false)
+  const arrangement = useArrangement(track, chart)
+  return <section className="song">
+    <header><h2>{track.draft ? 'Черновик расшифровки' : track.lyrics ? 'Текст песни' : 'Аккорды'}</h2>
+      <button className="chordSwitch" type="button" aria-pressed={show} aria-label={show ? 'Скрыть аккорды' : 'Показать аккорды'} onClick={() => setShow(!show)}>
+        <span aria-hidden="true">♫</span> Аккорды
+      </button></header>
+    {show && <ChordTools arrangement={arrangement} seek={seek} />}
+    {track.lyrics && <Lyrics track={show ? { ...track, lyrics: arrangement.lyrics } : track} chords={show} onNote={onNote} />}
+  </section>
+}
+
 type AccessState = {
   premium: boolean
   collection: boolean
   lyrics: Record<string, string>
   videos: Record<string, string>
+  charts?: Record<string, ChordChart>
 }
 
 const publicRelease = import.meta.env.MODE === 'public-library'
@@ -62,7 +78,18 @@ function App() {
   const [name, setName] = useState('')
   const [tracks, setTracks] = useState<Track[]>([])
   const [selected, setSelected] = useState(defaultTrack.id)
-  const [chords, setChords] = useState(false)
+  const audio = useRef<HTMLAudioElement>(null)
+  const [authorNotes, setAuthorNotes] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const controller = new AbortController()
+    setAuthorNotes({})
+    if (name === 'Никита Фил') {
+      void request<Record<string, string>>('/api/author-notes', { signal: controller.signal, cache: 'no-store' })
+        .then(notes => { if (!controller.signal.aborted) setAuthorNotes(notes) })
+        .catch(() => { if (!controller.signal.aborted) setError('Не удалось загрузить авторские заметки') })
+    }
+    return () => controller.abort()
+  }, [name])
   const [note, setNote] = useState('')
   const [modal, setModal] = useState<'login' | 'upload' | 'access' | null>(null)
   const [error, setError] = useState('')
@@ -85,7 +112,7 @@ function App() {
   if (preview && publicRelease) audioUrl = '/first-preview.wav'
   if (scope === 'collection') audioUrl = locked ? '' : '/api/collection/' + track.id + '/audio'
 
-  const displayed = scope === 'collection' ? { ...track, lyrics: access.lyrics[track.id] ?? track.lyrics } : track
+  const displayed = scope !== null ? { ...track, lyrics: access.lyrics[track.id] ?? track.lyrics } : track
 
   function choose(id: string) {
     setSelected(id)
@@ -100,12 +127,11 @@ function App() {
   }
 
   useEffect(() => {
-    if (publicRelease) return
     const controller = new AbortController()
     const options = { signal: controller.signal }
     void request<AccessState>('/api/access', { ...options, cache: 'no-store' })
       .then(setAccess)
-      .catch(() => { if (!controller.signal.aborted) setError('Не удалось проверить доступ') })
+      .catch(() => { if (navigator.onLine && !controller.signal.aborted) setError('Не удалось проверить доступ') })
     void fetch('/api/me', options).then(async response => {
       if (!response.ok) return
       const session: { name: string } = await response.json()
@@ -113,7 +139,7 @@ function App() {
       setName(session.name)
       setTracks(library)
       setSelected(library[0]?.id ?? defaultTrack.id)
-    }).catch(() => { if (!controller.signal.aborted) setError('Не удалось загрузить библиотеку') })
+    }).catch(() => { if (navigator.onLine && !controller.signal.aborted) setError('Не удалось загрузить библиотеку') })
     return () => controller.abort()
   }, [])
 
@@ -174,9 +200,9 @@ function App() {
 
   return <>
     <div className="top"><div className="topInner"><div className="brand"><span>♫</span> My Music</div>
-      {!publicRelease && (name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
+      <div className="topActions"><InstallApp />{name ? <div className="account"><span>{name}</span><button className="quiet" onClick={logout}>Выйти</button></div>
         : <div className="account">{(access.collection || access.premium) && <button className="quiet" onClick={logout}>Закрыть доступ</button>}
-          <button className="quiet" onClick={() => open('login')}>Войти</button></div>)}
+          <button className="quiet" onClick={() => open('login')}>Войти</button></div>}</div>
     </div></div>
     <main className="layout">
       <aside>
@@ -220,18 +246,16 @@ function App() {
         {track.credit && <p className="demoHint">{track.credit}</p>}
         {!audioUrl
           ? locked ? null : <p className="demoHint">Аудиозаписи пока нет.</p>
-          : <audio key={audioUrl} controls preload="metadata" src={audioUrl} aria-label={track.title}
+          : <audio ref={audio} controls preload="metadata" src={audioUrl} aria-label={track.title}
             onError={() => { if (scope && !locked) void refreshAccess().catch(() => setError('Не удалось загрузить аудио')) }} />}
         {!locked && access.videos[track.id] && <p className="videoLink"><a href={access.videos[track.id]} target="_blank" rel="noopener noreferrer">Смотреть на YouTube ↗</a></p>}
-        {(locked || !track.audioOnly) && <section className="song">
-          <header><h2>{track.draft ? "Черновик расшифровки" : track.audioOnly ? "Доступ к записи" : "Текст песни"}</h2>{!locked && displayed.lyrics && !track.draft && track.id !== underTheDomeJazz.id && <button className="toggle" aria-pressed={chords}
-            aria-label={chords ? 'Скрыть аккорды' : 'Показать аккорды'} title={chords ? 'Скрыть аккорды' : 'Показать аккорды'}
-            onClick={() => setChords(!chords)}>♫</button>}</header>
-          {locked ? <div className="lockedSong">
-            <div className="blurredLines" aria-hidden="true"><i /><i /><i /><i /></div>
-            {publicRelease ? <p>Для этой записи нужен личный доступ.</p> : <button className="unlock" onClick={() => open('access')}>{exclusive ? 'Открыть премиум по коду' : 'Открыть коллекцию по коду'}</button>}
-          </div> : <Lyrics track={displayed} chords={chords} onNote={setNote} />}
-        </section>}
+        {track.album && audioUrl && <OfflineTrack key={audioUrl} url={audioUrl} />}
+        {name === 'Никита Фил' && authorNotes[track.id] && <details className="authorNote"><summary>Моя история песни</summary><p>{authorNotes[track.id]}</p></details>}
+        {locked ? <section className="song"><header><h2>Доступ к записи</h2></header>
+          <div className="lockedSong"><div className="blurredLines" aria-hidden="true"><i /><i /><i /><i /></div>
+          <button className="unlock" onClick={() => open('access')}>{exclusive ? 'Открыть премиум по коду' : 'Открыть коллекцию по коду'}</button></div>
+        </section> : <SongSheet key={track.id} track={displayed} chart={access.charts?.[track.id]} onNote={setNote}
+          seek={time => { if (audio.current) audio.current.currentTime = time }} />}
         {error && !modal && <p role="alert" className="error">{error}</p>}
       </article>
     </main>
@@ -240,7 +264,7 @@ function App() {
       <form onSubmit={submit}>
         {modal === 'access' ? <label>Код доступа<input name="code" type="password" inputMode="numeric" required maxLength={128} autoComplete="off" /></label>
           : modal === 'login' ? <><label>Имя<input name="name" required maxLength={60} autoComplete="username" value={loginName} onChange={event => setLoginName(event.target.value)} /></label>
-          {loginName.trim().toLowerCase() === "никита" && <label>Личный код<input name="code" type="password" required maxLength={128} autoComplete="current-password" /></label>}</> : <>
+          {["никита", "никита фил"].includes(loginName.trim().toLowerCase()) && <label>Личный код<input name="code" type="password" required maxLength={128} autoComplete="current-password" /></label>}</> : <>
           <label>Название<input name="title" required maxLength={180} /></label>
           <label>Исполнитель<input name="artist" maxLength={180} /></label>
           <label>Аудио до 80 МБ<input name="audio" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,.webm" required /></label>
@@ -255,3 +279,8 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App />)
+
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const build = new URL(import.meta.url).pathname.split('/').pop()
+  void navigator.serviceWorker.register('/sw.js?v=' + encodeURIComponent(build || 'local')).catch(() => {})
+}

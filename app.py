@@ -4,6 +4,7 @@ import sqlite3
 import secrets
 from contextlib import contextmanager
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -13,18 +14,28 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("MY_MUSIC_DATA", ROOT / "data"))
+HOSTED = os.environ.get("MY_MUSIC_HOSTED") == "1"
+DATA = Path(os.environ.get("MY_MUSIC_DATA", Path(gettempdir()) / "my-music" if HOSTED else ROOT / "data"))
+ARCHIVE = ROOT / "vault" if HOSTED else DATA
 DATA.mkdir(parents=True, exist_ok=True)
-PROFILE_KEY = DATA / "nikita-access.txt"
-try:
-    with PROFILE_KEY.open("x", encoding="utf8") as key_file:
-        key_file.write(secrets.token_urlsafe(18))
-except FileExistsError:
-    pass
+PROFILE_KEY = ARCHIVE / "nikita-access.txt"
+if not HOSTED:
+    try:
+        with PROFILE_KEY.open("x", encoding="utf8") as key_file:
+            key_file.write(secrets.token_urlsafe(18))
+    except FileExistsError:
+        pass
 
 AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
                ".m4a": "audio/mp4", ".flac": "audio/flac", ".webm": "audio/webm"}
 app = FastAPI(title="My Music")
+
+if HOSTED:
+    from starlette.middleware.sessions import SessionMiddleware
+
+    app.add_middleware(SessionMiddleware, secret_key=os.environ["MY_MUSIC_SESSION_KEY"],
+                       session_cookie="music_access", https_only=True, same_site="strict", max_age=43200)
+
 
 
 @contextmanager
@@ -56,6 +67,11 @@ with database() as db:
         );
     """)
 
+    if HOSTED:
+        archived = json.loads((ARCHIVE / "tracks.json").read_text(encoding="utf8"))
+        db.executemany("INSERT OR IGNORE INTO tracks VALUES (:id,:owner,:title,:artist,:lyrics,:notes,:extension)", archived)
+
+
 
 class Name(BaseModel):
     name: str = Field(min_length=1, max_length=60)
@@ -63,12 +79,19 @@ class Name(BaseModel):
 
 
 def profile_key(name: str) -> str | None:
-    if name.casefold() == "никита":
+    if name.casefold() in {"никита", "никита фил"}:
+        if HOSTED:
+            return os.environ.get("MY_MUSIC_PROFILE_CODE", "")
         return PROFILE_KEY.read_text(encoding="utf8").strip() if PROFILE_KEY.is_file() else ""
     return None
 
 
-def current_user(music_session: Annotated[str | None, Cookie()] = None) -> str:
+def current_user(request: Request, music_session: Annotated[str | None, Cookie()] = None) -> str:
+    if HOSTED:
+        name = request.session.get("name")
+        if not name:
+            raise HTTPException(401, "Войди по имени")
+        return name
     with database() as db:
         session = db.execute("SELECT name FROM sessions WHERE token = ?", (music_session,)).fetchone()
         if session and profile_key(session["name"]) is not None:
@@ -84,15 +107,17 @@ User = Annotated[str, Depends(current_user)]
 
 
 @app.post("/api/login")
-def login(payload: Name, response: Response):
+def login(payload: Name, request: Request, response: Response):
     name = payload.name.strip()
     if not name:
         raise HTTPException(400, "Введи имя")
     key = profile_key(name)
     if key is not None:
-        if not key or not secrets.compare_digest(payload.code.encode(), key.encode()):
-            raise HTTPException(403, "Для входа нужен личный код Никиты")
-        name = "Никита"
+        check_code(request, "profile", payload.code, key)
+        name = "Никита Фил" if name.casefold() == "никита фил" else "Никита"
+    if HOSTED:
+        request.session["name"] = name
+        return {"name": name}
     token = uuid4().hex
     with database() as db:
         db.execute("INSERT OR IGNORE INTO accounts VALUES (?)", (name,))
@@ -105,6 +130,9 @@ def login(payload: Name, response: Response):
 
 @app.post("/api/logout")
 def logout(request: Request, response: Response, music_session: Annotated[str | None, Cookie()] = None):
+    if HOSTED:
+        request.session.clear()
+        return {"ok": True}
     with database() as db:
         for scope in ACCESS_KEYS:
             cookie = f"audio_{scope}"
@@ -121,12 +149,21 @@ def me(user: User):
     return {"name": user}
 
 
+@app.get("/api/author-notes")
+def author_notes(user: User, response: Response):
+    if user != "Никита Фил":
+        raise HTTPException(403, "Доступно только автору")
+    response.headers["Cache-Control"] = "private, no-store"
+    path = ARCHIVE / "author-notes.json"
+    return json.loads(path.read_text(encoding="utf8")) if path.is_file() else {}
+
+
 @app.get("/api/tracks")
 def tracks(user: User):
     with database() as db:
         rows = db.execute(
             "SELECT id, title, artist, lyrics, notes FROM tracks WHERE owner = ? ORDER BY rowid DESC",
-            (user,),
+            ("Никита" if user == "Никита Фил" else user,),
         ).fetchall()
     return [dict(row) | {"notes": json.loads(row["notes"])} for row in rows]
 
@@ -140,6 +177,8 @@ def upload(
     lyrics: Annotated[str, Form(max_length=80000)] = "",
     notes: Annotated[str, Form(max_length=40000)] = "",
 ):
+    if HOSTED:
+        raise HTTPException(405, "Добавление треков доступно в домашней библиотеке")
     title = title.strip()
     extension = Path(audio.filename or "").suffix.lower()
     if not title or extension not in AUDIO_TYPES:
@@ -164,7 +203,7 @@ def upload(
         with database() as db:
             db.execute(
                 "INSERT INTO tracks VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (track_id, user, title, artist.strip(), lyrics, json.dumps(annotations), extension),
+                (track_id, "Никита" if user == "Никита Фил" else user, title, artist.strip(), lyrics, json.dumps(annotations), extension),
             )
     except Exception:
         path.unlink(missing_ok=True)
@@ -174,7 +213,7 @@ def upload(
 
 
 AccessScope = Literal["premium", "collection"]
-ACCESS_KEYS = {scope: DATA / f"{scope}-access.txt" for scope in ("premium", "collection")}
+ACCESS_KEYS = {scope: ARCHIVE / f"{scope}-access.txt" for scope in ("premium", "collection")}
 COLLECTION_FILES = {
     "pod-kolpakom-2": "pod-kolpakom-2.wav",
     **{name: f"{name}.mp3" for name in (
@@ -189,6 +228,8 @@ class AccessCode(BaseModel):
 
 
 def has_access(request: Request, scope: AccessScope) -> bool:
+    if HOSTED:
+        return request.session.get(scope) is True
     token = request.cookies.get(f"audio_{scope}")
     with database() as db:
         grant = db.execute(
@@ -202,19 +243,21 @@ def has_access(request: Request, scope: AccessScope) -> bool:
 def access_state(request: Request, response: Response):
     response.headers["Cache-Control"] = "private, no-store"
     collection = has_access(request, "collection")
-    lyrics_file = DATA / "collection-lyrics.json"
+    lyrics_file = ARCHIVE / "collection-lyrics.json"
+    charts_file = ARCHIVE / "collection-chords.json"
+    charts = json.loads(charts_file.read_text(encoding="utf8")) if collection and charts_file.is_file() else {}
     lyrics = json.loads(lyrics_file.read_text(encoding="utf8")) if collection and lyrics_file.is_file() else {}
+    final_text = (ROOT / "lyrics/underTheDome.txt").read_text(encoding="utf-8-sig").rstrip()
+    if collection:
+        lyrics.update({"pod-kolpakom-2": final_text, "pod-kolpakom-jazz": final_text})
+    if has_access(request, "premium"):
+        lyrics["first-version"] = final_text
     videos = {"my-v-ray": "https://www.youtube.com/watch?v=7magaP-F-1E"} if collection else {}
-    return {"premium": has_access(request, "premium"), "collection": collection, "lyrics": lyrics, "videos": videos}
+    return {"premium": has_access(request, "premium"), "collection": collection, "lyrics": lyrics, "videos": videos, "charts": charts}
 
 
-@app.post("/api/access/{scope}")
-def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, response: Response):
-    key_file = ACCESS_KEYS[scope]
-    if not key_file.is_file():
-        raise HTTPException(503, "Код доступа пока не настроен")
-    key = key_file.read_text(encoding="utf8").strip()
-    valid = bool(key) and secrets.compare_digest(key.encode(), payload.code.encode())
+def check_code(request: Request, scope: str, code: str, key: str):
+    valid = bool(key) and secrets.compare_digest(key.encode(), code.encode())
     client = request.client.host if request.client else "local"
     with database() as db:
         db.execute("BEGIN IMMEDIATE")
@@ -223,10 +266,7 @@ def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, resp
         if row and row["failures"] >= 10:
             raise HTTPException(429, "Много попыток. Попробуй через минуту.")
         if valid:
-            token = secrets.token_urlsafe(32)
             db.execute("DELETE FROM code_attempts WHERE client = ? AND scope = ?", (client, scope))
-            db.execute("DELETE FROM audio_grants WHERE expires <= unixepoch() OR token = ?", (request.cookies.get(f"audio_{scope}"),))
-            db.execute("INSERT INTO audio_grants VALUES (?, ?, unixepoch() + 43200)", (token, scope))
         else:
             db.execute(
                 "INSERT INTO code_attempts VALUES (?, ?, 1, unixepoch()) ON CONFLICT(client,scope) "
@@ -234,6 +274,24 @@ def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, resp
             )
     if not valid:
         raise HTTPException(403, "Неверный код")
+
+
+@app.post("/api/access/{scope}")
+def unlock_audio(scope: AccessScope, payload: AccessCode, request: Request, response: Response):
+    key_file = ACCESS_KEYS[scope]
+    key = os.environ.get(f"MY_MUSIC_{scope.upper()}_CODE", "") if HOSTED else (
+        key_file.read_text(encoding="utf8").strip() if key_file.is_file() else ""
+    )
+    if not key:
+        raise HTTPException(503, "Код доступа пока не настроен")
+    check_code(request, scope, payload.code, key)
+    if HOSTED:
+        request.session[scope] = True
+        return {"ok": True}
+    token = secrets.token_urlsafe(32)
+    with database() as db:
+        db.execute("DELETE FROM audio_grants WHERE expires <= unixepoch() OR token = ?", (request.cookies.get(f"audio_{scope}"),))
+        db.execute("INSERT INTO audio_grants VALUES (?, ?, unixepoch() + 43200)", (token, scope))
     response.set_cookie(f"audio_{scope}", token, httponly=True, samesite="strict", max_age=43200)
     return {"ok": True}
 
@@ -245,7 +303,7 @@ def collection_audio(track_id: str, request: Request):
     filename = COLLECTION_FILES.get(track_id)
     if filename is None:
         raise HTTPException(404, "Трек не найден")
-    path = ROOT / "local-audio" / filename
+    path = (ARCHIVE if HOSTED else ROOT / "local-audio") / filename
     if not path.is_file():
         raise HTTPException(404, "Запись пока недоступна")
     return FileResponse(path, media_type=AUDIO_TYPES[path.suffix], headers={"Cache-Control": "private, no-store"})
@@ -253,7 +311,7 @@ def collection_audio(track_id: str, request: Request):
 
 @app.get("/api/first-version/preview")
 def first_preview():
-    path = DATA / "first-preview.wav"
+    path = ARCHIVE / "first-preview.wav"
     if not path.is_file():
         raise HTTPException(404, "Фрагмент пока недоступен")
     return FileResponse(path, media_type="audio/wav")
@@ -263,7 +321,7 @@ def first_preview():
 def first_audio(request: Request):
     if not has_access(request, "premium"):
         raise HTTPException(403, "Нужен доступ к первой версии")
-    path = DATA / "first-version.mp3"
+    path = ARCHIVE / "first-version.mp3"
     if not path.is_file():
         raise HTTPException(404, "Запись пока недоступна")
     return FileResponse(path, media_type="audio/mpeg", headers={"Cache-Control": "private, no-store"})
@@ -273,14 +331,14 @@ def first_audio(request: Request):
 def stream(track_id: str, user: User):
     with database() as db:
         track = db.execute(
-            "SELECT extension FROM tracks WHERE id = ? AND owner = ?", (track_id, user)
+            "SELECT extension FROM tracks WHERE id = ? AND owner = ?", (track_id, "Никита" if user == "Никита Фил" else user)
         ).fetchone()
     if track is None:
         raise HTTPException(404, "Трек не найден")
     extension = track["extension"]
-    return FileResponse(DATA / f"{track_id}{extension}", media_type=AUDIO_TYPES[extension],
+    return FileResponse(ARCHIVE / f"{track_id}{extension}", media_type=AUDIO_TYPES[extension],
                         headers={"Cache-Control": "private, no-store"})
 
 
-if (ROOT / "dist").is_dir():
+if not HOSTED and (ROOT / "dist").is_dir():
     app.mount("/", StaticFiles(directory=ROOT / "dist", html=True), name="frontend")
